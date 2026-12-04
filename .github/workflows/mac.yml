@@ -1,7 +1,15 @@
 name: MacOS.
 
 on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build a release with the Pawgram Telegram API credentials
+        required: false
+        type: boolean
+        default: false
   push:
+    tags: ["pawgram-v*"]
     # Pushes to the canary or private-ci branches run their own workflows.
     branches-ignore:
       - public-canary
@@ -43,11 +51,15 @@ on:
       - 'Telegram/SourceFiles/platform/linux/**'
       - 'Telegram/configure.bat'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release || github.ref_type == 'tag' }}
+  cancel-in-progress: true
+
 jobs:
 
   macos:
     name: MacOS
-    runs-on: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/nightly') && 'depot-macos-latest' || 'macos-latest' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/nightly') && 'depot-macos-latest' || 'macos-latest' }}
 
     strategy:
       matrix:
@@ -55,6 +67,7 @@ jobs:
           - ""
     env:
       UPLOAD_ARTIFACT: "true"
+      PAWGRAM_CONFIGURATION: ${{ (inputs.release || github.ref_type == 'tag') && 'Release' || 'Debug' }}
       ONLY_CACHE: "false"
       PREPARE_PATH: "Telegram/build/prepare/prepare.py"
 
@@ -100,8 +113,11 @@ jobs:
       - name: Free up some disk space.
         run: bash "$REPO_NAME/Telegram/build/prune_libraries.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -perm +111
 
-      - name: Telegram Desktop build.
+      - name: Pawgram Desktop build.
         if: env.ONLY_CACHE == 'false'
+        env:
+          PAWGRAM_API_ID: ${{ (inputs.release || github.ref_type == 'tag') && secrets.PAWGRAM_TELEGRAM_API_ID || '' }}
+          PAWGRAM_API_HASH: ${{ (inputs.release || github.ref_type == 'tag') && secrets.PAWGRAM_TELEGRAM_API_HASH || '' }}
         run: |
           cd $REPO_NAME/Telegram
 
@@ -114,28 +130,37 @@ jobs:
             echo "ARTIFACT_NAME=Telegram" >> $GITHUB_ENV
           fi
 
+          API_FLAGS=(-D TDESKTOP_API_TEST=ON)
+          if [ "$PAWGRAM_CONFIGURATION" = Release ]; then
+            if [ -z "$PAWGRAM_API_ID" ] || [ -z "$PAWGRAM_API_HASH" ]; then
+              echo "Pawgram release credentials are missing."
+              exit 1
+            fi
+            API_FLAGS=(-D TDESKTOP_API_ID="$PAWGRAM_API_ID" -D TDESKTOP_API_HASH="$PAWGRAM_API_HASH")
+          fi
+
           ./configure.sh \
-          -D CMAKE_CONFIGURATION_TYPES=Debug \
+          -D CMAKE_CONFIGURATION_TYPES="$PAWGRAM_CONFIGURATION" \
           -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
           -D CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
-          -D TDESKTOP_API_TEST=ON \
+          "${API_FLAGS[@]}" \
           -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
           $DEFINE
 
-          cmake --build ../out --config Debug --parallel
+          cmake --build ../out --config "$PAWGRAM_CONFIGURATION" --parallel
 
       - name: Move artifact.
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
-          cd $REPO_NAME/out/Debug
+          cd "$REPO_NAME/out/$PAWGRAM_CONFIGURATION"
           mkdir artifact
-          mv Telegram.app artifact/
-          mv Updater artifact/
+          cp -R Telegram.app Pawgram.app
+          ditto -c -k --sequesterRsrc --keepParent Pawgram.app artifact/Pawgram-macos.zip
       - uses: actions/upload-artifact@v7
         if: env.UPLOAD_ARTIFACT == 'true'
         name: Upload artifact.
         with:
           name: ${{ env.ARTIFACT_NAME }}
-          path: ${{ env.REPO_NAME }}/out/Debug/artifact/
-          retention-days: 1
+          path: ${{ env.REPO_NAME }}/out/${{ env.PAWGRAM_CONFIGURATION }}/artifact/
+          retention-days: 7
