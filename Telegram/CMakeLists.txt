@@ -3107,10 +3107,12 @@ if (build_macstore)
         COMMAND rm -rf $<TARGET_FILE_DIR:Telegram>/../Frameworks/Breakpad.framework/Resources/Inspector
     )
 else()
-    if (CMAKE_GENERATOR STREQUAL Xcode)
+    if (DESKTOP_APP_SPECIAL_TARGET AND CMAKE_GENERATOR STREQUAL Xcode)
         set(bundle_identifier "com.tdesktop.Telegram$<$<CONFIG:Debug>:Debug>")
-    else()
+    elseif (DESKTOP_APP_SPECIAL_TARGET)
         set(bundle_identifier "com.tdesktop.Telegram")
+    else()
+        set(bundle_identifier "ru.pawsoft.pawgram")
     endif()
     set(bundle_entitlements "Telegram.entitlements")
     set(output_name "Telegram")
@@ -3344,40 +3346,42 @@ if (NOT DESKTOP_APP_DISABLE_AUTOUPDATE AND NOT build_macstore AND NOT build_wins
 
     if (DESKTOP_APP_SPECIAL_TARGET)
         add_executable(Packer)
-        init_target(Packer)
-
         add_dependencies(Telegram Packer)
-
-        nice_target_sources(Packer ${src_loc}
-        PRIVATE
-            _other/packer.cpp
-            _other/packer.h
-            core/update_verify.cpp
-            core/update_verify.h
-        )
-
-        target_include_directories(Packer PRIVATE ${src_loc})
-
-        target_link_libraries(Packer
-        PRIVATE
-            desktop-app::external_qt
-            desktop-app::external_zlib
-            desktop-app::external_auto_updates
-            desktop-app::external_openssl
-        )
-
-        if (DESKTOP_APP_USE_PACKAGED)
-            target_compile_definitions(Packer PRIVATE PACKER_USE_PACKAGED)
-        endif()
-
-        if (WIN32 AND DESKTOP_APP_WIN7_BASELINE)
-            # WindowsApp.lib is off the link line, WinRT stubs come from lib_base.
-            target_link_libraries(Packer PRIVATE desktop-app::lib_base)
-            target_link_options(Packer PRIVATE /SUBSYSTEM:CONSOLE,6.01)
-        endif()
-
-        set_target_properties(Packer PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${output_folder})
+    else()
+        add_executable(Packer EXCLUDE_FROM_ALL)
+        target_compile_definitions(Packer PRIVATE PACKER_DISABLE_PRIVATE)
     endif()
+    init_target(Packer)
+
+    nice_target_sources(Packer ${src_loc}
+    PRIVATE
+        _other/packer.cpp
+        _other/packer.h
+        core/update_verify.cpp
+        core/update_verify.h
+    )
+
+    target_include_directories(Packer PRIVATE ${src_loc})
+
+    target_link_libraries(Packer
+    PRIVATE
+        desktop-app::external_qt
+        desktop-app::external_zlib
+        desktop-app::external_auto_updates
+        desktop-app::external_openssl
+    )
+
+    if (DESKTOP_APP_USE_PACKAGED)
+        target_compile_definitions(Packer PRIVATE PACKER_USE_PACKAGED)
+    endif()
+
+    if (WIN32 AND DESKTOP_APP_WIN7_BASELINE)
+        # WindowsApp.lib is off the link line, WinRT stubs come from lib_base.
+        target_link_libraries(Packer PRIVATE desktop-app::lib_base)
+        target_link_options(Packer PRIVATE /SUBSYSTEM:CONSOLE,6.01)
+    endif()
+
+    set_target_properties(Packer PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${output_folder})
 elseif (build_winstore)
     add_executable(StartupTask WIN32)
     init_non_host_target(StartupTask)

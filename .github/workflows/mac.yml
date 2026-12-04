@@ -144,7 +144,7 @@ jobs:
           -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
           -D CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
           "${API_FLAGS[@]}" \
-          -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+          -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
           $DEFINE
 
@@ -155,7 +155,8 @@ jobs:
         run: |
           cd "$REPO_NAME/out/$PAWGRAM_CONFIGURATION"
           mkdir artifact
-          cp -R Telegram.app Pawgram.app
+          test -x Telegram.app/Contents/Frameworks/Updater
+          mv Telegram.app Pawgram.app
           ditto -c -k --sequesterRsrc --keepParent Pawgram.app artifact/Pawgram-macos.zip
       - uses: actions/upload-artifact@v7
         if: env.UPLOAD_ARTIFACT == 'true'

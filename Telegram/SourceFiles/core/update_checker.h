@@ -41,7 +41,6 @@ public:
 	void stop();
 	void test();
 
-	void setMtproto(base::weak_ptr<Main::Session> session);
 
 	State state() const;
 	int already() const;

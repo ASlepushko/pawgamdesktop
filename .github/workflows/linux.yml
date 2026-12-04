@@ -184,7 +184,7 @@ jobs:
           -D CMAKE_CXX_FLAGS_DEBUG="-O0 -fpch-preprocess" \
           -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
           "${API_FLAGS[@]}" \
-          -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+          -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
           $DEFINE
 
@@ -233,9 +233,9 @@ jobs:
         run: |
           cd "out/$PAWGRAM_CONFIGURATION"
           mkdir artifact
-          cp Telegram artifact/Pawgram
+          cp Telegram Updater artifact/
           if [ "$PAWGRAM_CONFIGURATION" = Release ]; then
-            strip artifact/Pawgram
+            strip artifact/Telegram artifact/Updater
           fi
       - uses: actions/upload-artifact@v7
         if: env.UPLOAD_ARTIFACT == 'true'

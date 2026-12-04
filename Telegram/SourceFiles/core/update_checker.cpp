@@ -22,12 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_unpack.h"
 #include "core/update_verify.h"
 #include "core/version.h"
-#include "data/data_channel.h"
-#include "data/data_session.h"
 #include "mainwindow.h"
-#include "main/main_account.h"
 #include "main/main_session.h"
-#include "main/main_domain.h"
 #include "info/info_memento.h"
 #include "info/info_controller.h"
 #include "window/window_controller.h"
@@ -173,13 +169,7 @@ private:
 	void gotFailure(QNetworkReply::NetworkError e);
 	void clearSentRequest();
 	bool handleResponse(const QByteArray &response);
-	std::optional<QString> parseOldResponse(
-		const QByteArray &response) const;
 	std::optional<QString> parseResponse(const QByteArray &response) const;
-	QString validateLatestUrl(
-		uint64 availableVersion,
-		bool isAvailableAlpha,
-		QString url) const;
 
 	std::unique_ptr<QNetworkAccessManager> _manager;
 	QNetworkReply *_reply = nullptr;
@@ -227,45 +217,6 @@ private:
 
 };
 
-class MtpChecker : public Checker {
-public:
-	MtpChecker(base::weak_ptr<Main::Session> session, bool testing);
-
-	void start() override;
-
-private:
-	using FileLocation = MTP::DedicatedLoader::Location;
-
-	using Checker::fail;
-	Fn<void(const MTP::Error &error)> failHandler();
-
-	void gotMessage(const MTPmessages_Messages &result);
-	std::optional<FileLocation> parseMessage(
-		const MTPmessages_Messages &result) const;
-	std::optional<FileLocation> parseText(const QByteArray &text) const;
-	FileLocation validateLatestLocation(
-		uint64 availableVersion,
-		const FileLocation &location) const;
-
-	void startCanary();
-	void requestCanaryMetadata(
-		const MTPInputChannel &channel,
-		int messageId,
-		bool fallbackToPinned);
-	void requestCanaryPinnedFallback(const MTPInputChannel &channel);
-	void gotCanaryMessage(
-		const MTPInputChannel &channel,
-		const MTPmessages_Messages &result,
-		int messageId,
-		bool fallbackToPinned);
-	void parseCanaryMetadata(
-		const MTPInputChannel &channel,
-		const QByteArray &text);
-
-	MTP::WeakInstance _mtp;
-
-};
-
 #if !defined Q_OS_WIN && !defined Q_OS_MACOS
 class FlatpakChecker : public Checker {
 public:
@@ -307,26 +258,6 @@ std::shared_ptr<Updater> GetUpdaterInstance() {
 	const auto result = std::make_shared<Updater>();
 	UpdaterInstance = result;
 	return result;
-}
-
-[[nodiscard]] base::weak_ptr<Main::Session> LookupCanaryPrivateSession(
-		base::weak_ptr<Main::Session> fallback) {
-	if (BuildUpdateChannel != Updates::Channel::CanaryPrivate
-		|| !CanaryPrivateChannelId
-		|| !IsAppLaunched()
-		|| !App().domain().started()) {
-		return fallback;
-	}
-	for (const auto &[index, account] : App().domain().accounts()) {
-		if (const auto session = account->maybeSession()) {
-			const auto channel = session->data().channelLoaded(
-				ChannelId(BareId(CanaryPrivateChannelId)));
-			if (channel && channel->amParticipant()) {
-				return base::make_weak(session);
-			}
-		}
-	}
-	return fallback;
 }
 
 QString UpdatesFolder() {
@@ -632,22 +563,22 @@ bool ParseCommonMap(
 	auto error = QJsonParseError{ 0, QJsonParseError::NoError };
 	const auto document = QJsonDocument::fromJson(json, &error);
 	if (error.error != QJsonParseError::NoError) {
-		LOG(("Update Error: MTP failed to parse JSON, error: %1"
+		LOG(("Update Error: Failed to parse JSON, error: %1"
 			).arg(error.errorString()));
 		return false;
 	} else if (!document.isObject()) {
-		LOG(("Update Error: MTP not an object received in JSON."));
+		LOG(("Update Error: Expected an object received in JSON."));
 		return false;
 	}
 	const auto platforms = document.object();
 	const auto platform = Platform::AutoUpdateKey();
 	const auto it = platforms.constFind(platform);
 	if (it == platforms.constEnd()) {
-		LOG(("Update Error: MTP platform '%1' not found in response."
+		LOG(("Update Error: Platform '%1' not found in response."
 			).arg(platform));
 		return false;
 	} else if (!(*it).isObject()) {
-		LOG(("Update Error: MTP not an object found for platform '%1'."
+		LOG(("Update Error: Expected an object found for platform '%1'."
 			).arg(platform));
 		return false;
 	}
@@ -752,13 +683,13 @@ HttpChecker::HttpChecker(bool testing) : Checker(testing) {
 }
 
 void HttpChecker::start() {
-	const auto updaterVersion = Platform::AutoUpdateVersion();
-	const auto path = Local::readAutoupdatePrefix()
-		+ qstr("/current")
-		+ (updaterVersion > 1 ? QString::number(updaterVersion) : QString());
+	const auto path = Local::readAutoupdatePrefix() + u"/current.json"_q;
 	auto url = QUrl(path);
 	DEBUG_LOG(("Update Info: requesting update state"));
 	auto request = QNetworkRequest(url);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::ManualRedirectPolicy);
 	// Qt's HTTP/2 backend does not apply the read-buffer limit.
 	request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
 	_manager = std::make_unique<QNetworkAccessManager>();
@@ -790,13 +721,17 @@ void HttpChecker::gotResponse() {
 
 	cSetLastUpdateCheck(base::unixtime::now());
 	const auto weak = base::make_weak(this);
+	const auto status = _reply->attribute(
+		QNetworkRequest::HttpStatusCodeAttribute).toInt();
 	const auto response = _reply->read(kMaxResponseSize);
 	if (!weak) {
 		return;
 	}
 	clearSentRequest();
 
-	if (response.size() >= kMaxResponseSize || !handleResponse(response)) {
+	if (status != 200
+		|| response.size() >= kMaxResponseSize
+		|| !handleResponse(response)) {
 		LOG(("Update Error: Bad update map size: %1").arg(response.size()));
 		gotFailure(QNetworkReply::UnknownContentError);
 	}
@@ -807,9 +742,7 @@ bool HttpChecker::handleResponse(const QByteArray &response) {
 		done(url.isEmpty() ? nullptr : std::make_shared<HttpLoader>(url));
 		return true;
 	};
-	if (const auto url = parseOldResponse(response)) {
-		return handle(*url);
-	} else if (const auto url = parseResponse(response)) {
+	if (const auto url = parseResponse(response)) {
 		return handle(*url);
 	}
 	return false;
@@ -842,24 +775,6 @@ void HttpChecker::gotFailure(QNetworkReply::NetworkError e) {
 	fail();
 }
 
-std::optional<QString> HttpChecker::parseOldResponse(
-		const QByteArray &response) const {
-	const auto string = QString::fromLatin1(response);
-	const auto old = QRegularExpression(
-		u"^\\s*(\\d+)\\s*:\\s*([\\x21-\\x7f]+)\\s*$"_q
-	).match(string);
-	if (!old.hasMatch()) {
-		return std::nullopt;
-	}
-	const auto availableVersion = old.captured(1).toULongLong();
-	const auto url = old.captured(2);
-	const auto isAvailableAlpha = url.startsWith(qstr("beta_"));
-	return validateLatestUrl(
-		availableVersion,
-		isAvailableAlpha,
-		isAvailableAlpha ? url.mid(5) + "_{signature}" : url);
-}
-
 std::optional<QString> HttpChecker::parseResponse(
 		const QByteArray &response) const {
 	auto bestAvailableVersion = 0ULL;
@@ -888,32 +803,19 @@ std::optional<QString> HttpChecker::parseResponse(
 	if (!result) {
 		return std::nullopt;
 	}
-	return validateLatestUrl(
-		bestAvailableVersion,
-		bestIsAvailableAlpha,
-		Local::readAutoupdatePrefix() + bestLink);
-}
-
-QString HttpChecker::validateLatestUrl(
-		uint64 availableVersion,
-		bool isAvailableAlpha,
-		QString url) const {
-	const auto myVersion = isAvailableAlpha
+	const auto myVersion = bestIsAvailableAlpha
 		? cAlphaVersion()
 		: uint64(AppVersion);
-	const auto validVersion = (cAlphaVersion() || !isAvailableAlpha);
-	if (!validVersion || availableVersion <= myVersion) {
+	if ((bestIsAvailableAlpha && !cAlphaVersion())
+		|| bestAvailableVersion <= myVersion) {
 		return QString();
 	}
-	const auto versionUrl = url.replace(
-		"{version}",
-		QString::number(availableVersion));
-	const auto finalUrl = isAvailableAlpha
-		? QString(versionUrl).replace(
-			"{signature}",
-			countAlphaVersionSignature(availableVersion))
-		: versionUrl;
-	return finalUrl;
+	static const auto PackagePath = QRegularExpression(
+		u"\\A/packages/td-update-[a-z0-9]+-[a-z0-9]+-[0-9]+\\z"_q);
+	if (!PackagePath.match(bestLink).hasMatch()) {
+		return std::nullopt;
+	}
+	return Local::readAutoupdatePrefix() + bestLink;
 }
 
 HttpChecker::~HttpChecker() {
@@ -965,6 +867,9 @@ void HttpLoaderActor::start() {
 
 void HttpLoaderActor::sendRequest() {
 	auto request = QNetworkRequest(_url);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::ManualRedirectPolicy);
 	const auto rangeHeaderValue = "bytes="
 		+ QByteArray::number(_parent->alreadySize())
 		+ "-";
@@ -1041,344 +946,6 @@ void HttpLoaderActor::partFailed(QNetworkReply::NetworkError e) {
 		).arg(_parent->alreadySize()
 		).arg(e));
 	_parent->threadSafeFailed();
-}
-
-MtpChecker::MtpChecker(
-	base::weak_ptr<Main::Session> session,
-	bool testing)
-: Checker(testing)
-, _mtp(session) {
-}
-
-void MtpChecker::start() {
-	if (!_mtp.valid()) {
-		LOG(("Update Info: MTP is unavailable."));
-		crl::on_main(this, [=] { fail(); });
-		return;
-	}
-	if (BuildIsCanary) {
-		startCanary();
-		return;
-	}
-	const auto updaterVersion = Platform::AutoUpdateVersion();
-	const auto feed = "tdhbcfeed"
-		+ (updaterVersion > 1 ? QString::number(updaterVersion) : QString());
-	MTP::ResolveChannel(&_mtp, feed, [=](
-			const MTPInputChannel &channel) {
-		_mtp.send(
-			MTPmessages_GetHistory(
-				MTP_inputPeerChannel(
-					channel.c_inputChannel().vchannel_id(),
-					channel.c_inputChannel().vaccess_hash()),
-				MTP_int(0),  // offset_id
-				MTP_int(0),  // offset_date
-				MTP_int(0),  // add_offset
-				MTP_int(1),  // limit
-				MTP_int(0),  // max_id
-				MTP_int(0),  // min_id
-				MTP_long(0)), // hash
-			[=](const MTPmessages_Messages &result) { gotMessage(result); },
-			failHandler());
-	}, [=] { fail(); });
-}
-
-void MtpChecker::gotMessage(const MTPmessages_Messages &result) {
-	const auto location = parseMessage(result);
-	if (!location) {
-		fail();
-		return;
-	} else if (location->username.isEmpty()) {
-		done(nullptr);
-		return;
-	}
-	const auto ready = [=](std::unique_ptr<MTP::DedicatedLoader> loader) {
-		if (loader) {
-			done(std::move(loader));
-		} else {
-			fail();
-		}
-	};
-	MTP::StartDedicatedLoader(&_mtp, *location, UpdatesFolder(), ready);
-}
-
-auto MtpChecker::parseMessage(const MTPmessages_Messages &result) const
--> std::optional<FileLocation> {
-	const auto message = MTP::GetMessagesElement(result);
-	if (!message || message->type() != mtpc_message) {
-		LOG(("Update Error: MTP feed message not found."));
-		return std::nullopt;
-	}
-	return parseText(message->c_message().vmessage().v);
-}
-
-auto MtpChecker::parseText(const QByteArray &text) const
--> std::optional<FileLocation> {
-	auto bestAvailableVersion = 0ULL;
-	auto bestLocation = FileLocation();
-	const auto accumulate = [&](
-			uint64 version,
-			bool isAlpha,
-			const QJsonObject &map) {
-		if (isAlpha) {
-			LOG(("Update Error: MTP closed alpha found."));
-			return false;
-		}
-		bestAvailableVersion = version;
-		const auto key = testing() ? "testing" : "released";
-		const auto entry = map.constFind(key);
-		if (entry == map.constEnd()) {
-			LOG(("Update Error: MTP entry not found for version %1."
-				).arg(version));
-			return false;
-		} else if (!(*entry).isString()) {
-			LOG(("Update Error: MTP entry is not a string for version %1."
-				).arg(version));
-			return false;
-		}
-		const auto full = (*entry).toString();
-		const auto start = full.indexOf(':');
-		const auto post = full.indexOf('#');
-		if (start <= 0 || post < start) {
-			LOG(("Update Error: MTP entry '%1' is bad for version %2."
-				).arg(full
-				).arg(version));
-			return false;
-		}
-		bestLocation.username = full.mid(start + 1, post - start - 1);
-		bestLocation.postId = base::StringViewMid(full, post + 1).toInt();
-		if (bestLocation.username.isEmpty() || !bestLocation.postId) {
-			LOG(("Update Error: MTP entry '%1' is bad for version %2."
-				).arg(full
-				).arg(version));
-			return false;
-		}
-		return true;
-	};
-	const auto result = ParseCommonMap(text, testing(), accumulate);
-	if (!result) {
-		return std::nullopt;
-	}
-	return validateLatestLocation(bestAvailableVersion, bestLocation);
-}
-
-auto MtpChecker::validateLatestLocation(
-		uint64 availableVersion,
-		const FileLocation &location) const -> FileLocation {
-	const auto myVersion = uint64(AppVersion);
-	return (availableVersion <= myVersion) ? FileLocation() : location;
-}
-
-void MtpChecker::startCanary() {
-	if (!CanaryMetadataMessageId) {
-		LOG(("Update Error: Canary metadata message id is not set."));
-		crl::on_main(this, [=] { fail(); });
-		return;
-	}
-	// The branches are compile-time: the private one exists only in a
-	// build that has a real channel id, so no other build compiles a
-	// channelLoaded() whose result the optimizer can fold to nullptr and
-	// then report as a null 'this' at the inputChannel() call below.
-	if constexpr (BuildUpdateChannel == Updates::Channel::CanaryPublic) {
-		const auto username = QString::fromLatin1(
-			CanaryPublicChannelUsername);
-		if (username.isEmpty()) {
-			LOG(("Update Error: Canary channel username is not set."));
-			crl::on_main(this, [=] { fail(); });
-			return;
-		}
-		MTP::ResolveChannel(&_mtp, username, [=](
-				const MTPInputChannel &channel) {
-			requestCanaryMetadata(channel, CanaryMetadataMessageId, true);
-		}, [=] { fail(); });
-	} else if constexpr (CanaryPrivateChannelId != 0) {
-		// Membership is enrollment for the private canary channel, so it
-		// is located by numeric id and cached access hash on this
-		// session, never through a username resolve.
-		const auto session = _mtp.session().get();
-		const auto channel = session
-			? session->data().channelLoaded(
-				ChannelId(BareId(CanaryPrivateChannelId)))
-			: nullptr;
-		if (!channel || !channel->amParticipant()) {
-			LOG(("Update Error: Canary private channel is not available."));
-			crl::on_main(this, [=] { fail(); });
-			return;
-		}
-		requestCanaryMetadata(
-			channel->inputChannel(),
-			CanaryMetadataMessageId,
-			true);
-	} else {
-		LOG(("Update Error: Canary private channel id is not set."));
-		crl::on_main(this, [=] { fail(); });
-	}
-}
-
-void MtpChecker::requestCanaryMetadata(
-		const MTPInputChannel &channel,
-		int messageId,
-		bool fallbackToPinned) {
-	_mtp.send(
-		MTPchannels_GetMessages(
-			channel,
-			MTP_vector<MTPInputMessage>(
-				1,
-				MTP_inputMessageID(MTP_int(messageId)))),
-		[=](const MTPmessages_Messages &result) {
-			gotCanaryMessage(channel, result, messageId, fallbackToPinned);
-		},
-		failHandler());
-}
-
-void MtpChecker::requestCanaryPinnedFallback(const MTPInputChannel &channel) {
-	_mtp.send(
-		MTPchannels_GetFullChannel(channel),
-		[=](const MTPmessages_ChatFull &result) {
-			const auto pinnedId = result.data().vfull_chat().match([](
-					const MTPDchannelFull &data) {
-				return data.vpinned_msg_id().value_or_empty();
-			}, [](const auto &) {
-				return 0;
-			});
-			if (!pinnedId) {
-				LOG(("Update Error: Canary pinned message not found."));
-				fail();
-				return;
-			}
-			requestCanaryMetadata(channel, pinnedId, false);
-		},
-		failHandler());
-}
-
-void MtpChecker::gotCanaryMessage(
-		const MTPInputChannel &channel,
-		const MTPmessages_Messages &result,
-		int messageId,
-		bool fallbackToPinned) {
-	const auto message = MTP::GetMessagesElement(result, messageId);
-	if (!message || message->type() != mtpc_message) {
-		if (fallbackToPinned) {
-			requestCanaryPinnedFallback(channel);
-		} else {
-			LOG(("Update Error: Canary metadata message not found."));
-			fail();
-		}
-		return;
-	}
-	parseCanaryMetadata(channel, message->c_message().vmessage().v);
-}
-
-void MtpChecker::parseCanaryMetadata(
-		const MTPInputChannel &channel,
-		const QByteArray &text) {
-	auto parseError = QJsonParseError();
-	const auto document = QJsonDocument::fromJson(text, &parseError);
-	if (parseError.error != QJsonParseError::NoError
-		|| !document.isObject()) {
-		LOG(("Update Error: Could not parse canary metadata JSON."));
-		fail();
-		return;
-	}
-	const auto object = document.object();
-	if (object.value(u"format"_q).toDouble() != 1.) {
-		LOG(("Update Error: Unknown canary metadata format."));
-		fail();
-		return;
-	}
-
-	const auto decode = [](const QJsonValue &value) {
-		if (!value.isString()) {
-			return QByteArray();
-		}
-		const auto decoded = QByteArray::fromBase64Encoding(
-			value.toString().toLatin1(),
-			QByteArray::AbortOnBase64DecodingErrors);
-		return decoded ? decoded.decoded : QByteArray();
-	};
-	const auto manifest = decode(object.value(u"manifest"_q));
-	const auto manifestSig = decode(object.value(u"manifest_sig"_q));
-	if (!manifest.isEmpty() && !manifestSig.isEmpty()) {
-		auto error = QString();
-		if (auto parsed = Updates::ParseVerifiedManifest(
-				manifest,
-				manifestSig,
-				Updates::RootPublicKeyPem(),
-				&error)) {
-			AdoptManifest(*parsed);
-		} else {
-			LOG(("Update Error: Bad canary metadata manifest: %1").arg(error));
-		}
-	}
-
-	const auto channels = object.value(u"channels"_q).toObject();
-	const auto platform = Platform::AutoUpdateKey();
-	auto bestVersion = quint64(0);
-	auto bestPostId = 0;
-	const auto readU32 = [](const QJsonValue &value, quint32 *result) {
-		const auto number = value.toDouble();
-		if (!(number >= 0.) || !(number <= 4294967295.)) {
-			return false;
-		}
-		*result = quint32(number);
-		return (double(*result) == number);
-	};
-	const auto consider = [&](const QByteArray &name) {
-		const auto entry = channels.value(QLatin1String(name)).toObject();
-		if (entry.isEmpty()) {
-			return;
-		}
-		auto base = quint32(0);
-		auto counter = quint32(0);
-		auto postId = quint32(0);
-		if (!readU32(entry.value(u"base"_q), &base)
-			|| !base
-			|| !readU32(entry.value(u"counter"_q), &counter)
-			|| !readU32(
-				entry.value(u"posts"_q).toObject().value(platform),
-				&postId)
-			|| !postId
-			|| postId > quint32(0x7FFFFFFF)) {
-			return;
-		}
-		const auto version = Updates::MakeUpdateVersion(base, counter);
-		if (version > bestVersion) {
-			bestVersion = version;
-			bestPostId = int(postId);
-		}
-	};
-	consider(Updates::ChannelName(BuildUpdateChannel));
-	if (BuildUpdateChannel == Updates::Channel::CanaryPublic) {
-		// Dormancy rescue: a stale public canary channel may point to a
-		// newer stable or beta release. Package verification still
-		// enforces the strictly-greater-base channel policy on whatever
-		// is downloaded.
-		consider(Updates::ChannelName(Updates::Channel::Stable));
-		consider(Updates::ChannelName(Updates::Channel::Beta));
-	}
-	if (!bestVersion || bestVersion <= RunningUpdateVersion()) {
-		done(nullptr);
-		return;
-	}
-	auto location = FileLocation();
-	location.channelId = uint64(channel.c_inputChannel().vchannel_id().v);
-	location.accessHash = uint64(channel.c_inputChannel().vaccess_hash().v);
-	location.postId = bestPostId;
-	const auto ready = [=](std::unique_ptr<MTP::DedicatedLoader> loader) {
-		if (loader) {
-			done(std::move(loader));
-		} else {
-			fail();
-		}
-	};
-	MTP::StartDedicatedLoader(&_mtp, location, UpdatesFolder(), ready);
-}
-
-Fn<void(const MTP::Error &error)> MtpChecker::failHandler() {
-	return [=](const MTP::Error &error) {
-		LOG(("Update Error: MTP check failed with '%1'"
-			).arg(QString::number(error.code()) + ':' + error.type()));
-		fail();
-	};
 }
 
 #if !defined Q_OS_WIN && !defined Q_OS_MACOS
@@ -1602,7 +1169,6 @@ public:
 	int size() const;
 	bool percent() const;
 
-	void setMtproto(base::weak_ptr<Main::Session> session);
 
 	~Updater();
 
@@ -1644,11 +1210,8 @@ private:
 	rpl::event_stream<> _failed;
 	rpl::event_stream<> _ready;
 	Implementation _httpImplementation;
-	Implementation _mtpImplementation;
 	Implementation _flatpakImplementation;
 	std::shared_ptr<Loader> _activeLoader;
-	bool _usingMtprotoLoader = (cAlphaVersion() != 0);
-	base::weak_ptr<Main::Session> _session;
 
 	rpl::lifetime _lifetime;
 
@@ -1760,7 +1323,6 @@ bool Updater::percent() const {
 
 void Updater::stop() {
 	_httpImplementation = Implementation();
-	_mtpImplementation = Implementation();
 	_flatpakImplementation = Implementation{
 		std::move(_flatpakImplementation.checker)
 	};
@@ -1813,20 +1375,9 @@ void Updater::start(bool forceWait) {
 		}
 #endif // !Q_OS_WIN && !Q_OS_MACOS
 	} else if (sendRequest) {
-		if (BuildIsCanary) {
-			// Canary builds discover updates only through their own MTP
-			// channels, the v1 HTTP feed serves other channels.
-			startImplementation(&_httpImplementation, nullptr);
-		} else {
-			startImplementation(
-				&_httpImplementation,
-				std::make_unique<HttpChecker>(_testing));
-		}
 		startImplementation(
-			&_mtpImplementation,
-			std::make_unique<MtpChecker>(
-				LookupCanaryPrivateSession(_session),
-				_testing));
+			&_httpImplementation,
+			std::make_unique<HttpChecker>(_testing));
 
 		_checking.fire({});
 	} else {
@@ -1837,20 +1388,6 @@ void Updater::start(bool forceWait) {
 void Updater::startImplementation(
 		not_null<Implementation*> which,
 		std::unique_ptr<Checker> checker) {
-	if (!checker) {
-		class EmptyChecker : public Checker {
-		public:
-			EmptyChecker() : Checker(false) {
-			}
-
-			void start() override {
-				crl::on_main(this, [=] { fail(); });
-			}
-
-		};
-		checker = std::make_unique<EmptyChecker>();
-	}
-
 	checker->ready(
 	) | rpl::on_next([=](std::shared_ptr<Loader> &&loader) {
 		checkerDone(which, std::move(loader));
@@ -1889,10 +1426,6 @@ void Updater::test() {
 	start(false);
 }
 
-void Updater::setMtproto(base::weak_ptr<Main::Session> session) {
-	_session = session;
-}
-
 void Updater::handleTimeout() {
 	if (_action == Action::Checking) {
 		const auto reset = [&](Implementation &which) {
@@ -1901,7 +1434,6 @@ void Updater::handleTimeout() {
 			}
 		};
 		reset(_httpImplementation);
-		reset(_mtpImplementation);
 		if (!tryLoaders()) {
 			cSetLastUpdateCheck(0);
 			_timer.callOnce(kUpdaterTimeout);
@@ -1912,7 +1444,7 @@ void Updater::handleTimeout() {
 }
 
 bool Updater::tryLoaders() {
-	if (_httpImplementation.checker || _mtpImplementation.checker) {
+	if (_httpImplementation.checker) {
 		// Some checkers didn't finish yet.
 		return true;
 	}
@@ -1948,18 +1480,11 @@ bool Updater::tryLoaders() {
 		} else {
 			tryOne(_flatpakImplementation);
 		}
-	} else if (_mtpImplementation.failed && _httpImplementation.failed) {
+	} else if (_httpImplementation.failed) {
 		_failed.fire({});
 		return false;
-	} else if (!_mtpImplementation.loader) {
-		tryOne(_httpImplementation);
-	} else if (!_httpImplementation.loader) {
-		tryOne(_mtpImplementation);
 	} else {
-		tryOne(_usingMtprotoLoader
-			? _mtpImplementation
-			: _httpImplementation);
-		_usingMtprotoLoader = !_usingMtprotoLoader;
+		tryOne(_httpImplementation);
 	}
 	return true;
 }
@@ -1994,11 +1519,6 @@ Updater::~Updater() {
 
 UpdateChecker::UpdateChecker()
 : _updater(GetUpdaterInstance()) {
-	if (IsAppLaunched() && Core::App().domain().started()) {
-		if (const auto session = Core::App().activeAccount().maybeSession()) {
-			_updater->setMtproto(session);
-		}
-	}
 }
 
 rpl::producer<> UpdateChecker::checking() const {
@@ -2028,10 +1548,6 @@ void UpdateChecker::start(bool forceWait) {
 
 void UpdateChecker::test() {
 	_updater->test();
-}
-
-void UpdateChecker::setMtproto(base::weak_ptr<Main::Session> session) {
-	_updater->setMtproto(session);
 }
 
 void UpdateChecker::stop() {
