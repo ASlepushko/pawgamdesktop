@@ -1,4 +1,10 @@
-# [Telegram Desktop][telegram_desktop] – Official Messenger
+# Pawgram Desktop
+
+Pawgram is an unofficial desktop client based on Telegram Desktop and the Telegram API. Enter your phone number and submit a request to Pawsoft. Once the device is approved, Pawgram stores its relay credential locally and continues to Telegram sign-in.
+
+Pawgram release installers are not yet published. The Linux, Windows and macOS workflows build test artifacts. Do not distribute those artifacts as production installers. The links below are for the upstream Telegram Desktop project.
+
+## Upstream Telegram Desktop
 
 This is the complete source code and the build instructions for the official [Telegram][telegram] messenger desktop client, based on the [Telegram API][telegram_api] and the [MTProto][telegram_proto] secure protocol.
 

@@ -5,7 +5,7 @@
 	<key>CFBundleExecutable</key>
 	<string>@output_name@</string>
 	<key>CFBundleGetInfoString</key>
-	<string>Telegram Desktop messaging app</string>
+	<string>Pawgram desktop messaging app</string>
 	<key>CFBundleIconFile</key>
 	<string>Icon.icns</string>
 	<key>CFBundleIconName</key>
@@ -14,6 +14,8 @@
 	<string>@bundle_identifier_plist@</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleDisplayName</key>
+	<string>Pawgram</string>
 	<key>CFBundleName</key>
 	<string>@output_name@</string>
 	<key>CFBundlePackageType</key>
