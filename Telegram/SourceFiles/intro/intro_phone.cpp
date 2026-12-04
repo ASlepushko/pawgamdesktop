@@ -193,7 +193,7 @@ void PhoneWidget::submit() {
 			return;
 		}
 		Ui::show(Ui::MakeConfirmBox({
-			.text = tr::lng_pawgram_approval_consent(lt_phone, number),
+			.text = rpl::single(tr::lng_pawgram_approval_consent(tr::now, lt_phone, number)),
 			.confirmed = crl::guard(this, [=] { beginApproval(number); }),
 			.confirmText = tr::lng_pawgram_approval_send(),
 		}));
