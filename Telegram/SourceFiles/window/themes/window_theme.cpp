@@ -1152,7 +1152,17 @@ void ChatBackground::setTestingDefaultTheme() {
 
 void ChatBackground::applyDefaultThemeAccentColorizer() {
 	const auto colorizer = ColorizerForTheme(QString());
-	style::main_palette::reset(colorizer);
+	auto instance = Instance();
+	if (LoadFromFile(
+			u":/gui/day-custom-base.tdesktop-theme"_q,
+			&instance,
+			nullptr,
+			nullptr,
+			colorizer)) {
+		style::main_palette::apply(instance.palette);
+	} else {
+		style::main_palette::reset(colorizer);
+	}
 	if (colorizer) {
 		auto reference = style::palette();
 		reference.finalize();

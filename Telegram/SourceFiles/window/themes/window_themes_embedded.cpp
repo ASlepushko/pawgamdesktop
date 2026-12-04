@@ -352,47 +352,47 @@ std::vector<EmbeddedScheme> EmbeddedThemes() {
 	return {
 		EmbeddedScheme{
 			EmbeddedType::Default,
-			qColor("9bd494"),
-			qColor("eaffdc"),
 			qColor("ffffff"),
-			qColor("eaffdc"),
-			qColor("ffffff"),
+			qColor("d5c3e6"),
+			qColor("e5e6eb"),
+			qColor("d8d8e1"),
+			qColor("7c17be"),
 			name(tr::lng_settings_theme_classic),
 			QString(),
-			qColor("40a7e3")
+			qColor("7c17be")
 		},
 		EmbeddedScheme{
 			EmbeddedType::DayBlue,
-			qColor("7ec4ea"),
-			qColor("d7f0ff"),
 			qColor("ffffff"),
-			qColor("d7f0ff"),
-			qColor("ffffff"),
+			qColor("d5c3e6"),
+			qColor("e5e6eb"),
+			qColor("d8d8e1"),
+			qColor("7c17be"),
 			name(tr::lng_settings_theme_day),
 			":/gui/day-blue.tdesktop-theme",
-			qColor("40a7e3")
+			qColor("7c17be")
 		},
 		EmbeddedScheme{
 			EmbeddedType::Night,
-			qColor("485761"),
-			qColor("5ca7d4"),
-			qColor("6b808d"),
-			qColor("6b808d"),
-			qColor("5ca7d4"),
+			qColor("1a1b20"),
+			qColor("4a206a"),
+			qColor("25262d"),
+			qColor("353341"),
+			qColor("d0a6f1"),
 			name(tr::lng_settings_theme_tinted),
 			":/gui/night.tdesktop-theme",
-			qColor("5288c1")
+			qColor("7c17be")
 		},
 		EmbeddedScheme{
 			EmbeddedType::NightGreen,
-			qColor("485761"),
-			qColor("6b808d"),
-			qColor("6b808d"),
-			qColor("6b808d"),
-			qColor("75bfb5"),
+			qColor("1a1b20"),
+			qColor("4a206a"),
+			qColor("25262d"),
+			qColor("353341"),
+			qColor("d0a6f1"),
 			name(tr::lng_settings_theme_night),
 			":/gui/night-green.tdesktop-theme",
-			qColor("3fc1b0")
+			qColor("7c17be")
 		},
 	};
 }
