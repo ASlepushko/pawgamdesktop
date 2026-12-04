@@ -7,7 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mtproto/details/mtproto_pawgram_relay.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QRandomGenerator>
+#include <QtCore/QSaveFile>
+#include <QtCore/QStandardPaths>
 #include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QSslCertificate>
@@ -22,24 +27,88 @@ namespace {
 constexpr auto kRelayHost = "104.156.149.194";
 constexpr auto kRelayPort = 19443;
 
+QString CredentialPath(const QString &name) {
+	const auto data = QStandardPaths::writableLocation(
+		QStandardPaths::AppLocalDataLocation);
+	return data.isEmpty() ? QString() : (data + '/' + name);
+}
+
+QByteArray ReadPrivateFile(const QString &path) {
+	QFile file(path);
+	return (file.open(QIODevice::ReadOnly) && file.size() <= 128)
+		? file.read(128).trimmed()
+		: QByteArray();
+}
+
+bool IsRelayKey(const QByteArray &key) {
+	return key.size() == 64 && std::all_of(key.cbegin(), key.cend(), [](char c) {
+		return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+	});
+}
+
+bool SavePrivateFile(const QString &name, const QByteArray &data) {
+	const auto path = CredentialPath(name);
+	if (path.isEmpty()) {
+		return false;
+	}
+	const auto directory = QFileInfo(path).absolutePath();
+	if (!QDir().mkpath(directory)) {
+		return false;
+	}
+	QSaveFile file(path);
+	return file.open(QIODevice::WriteOnly)
+		&& file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
+		&& file.write(data) == data.size()
+		&& file.commit();
+}
+
 } // namespace
 
 bool PawgramRelayRequested() {
-	return qEnvironmentVariableIsSet("PAWGRAM_RELAY_KEY_FILE");
+	return true;
+}
+
+QByteArray ReadPawgramRelayKey() {
+	const auto override = qEnvironmentVariable("PAWGRAM_RELAY_KEY_FILE");
+	const auto key = ReadPrivateFile(override.isEmpty()
+		? CredentialPath(QStringLiteral("relay.key"))
+		: override);
+	return IsRelayKey(key) ? key : QByteArray();
+}
+
+QByteArray ReadOrCreatePawgramPendingKey(const QString &phone) {
+	const auto name = QStringLiteral("relay-pending");
+	const auto prefix = phone.toLatin1() + '\n';
+	const auto pending = ReadPrivateFile(CredentialPath(name));
+	if (pending.startsWith(prefix)) {
+		const auto key = pending.mid(prefix.size());
+		if (IsRelayKey(key)) {
+			return key;
+		}
+	}
+	QByteArray random;
+	for (auto i = 0; i != 8; ++i) {
+		const auto word = QRandomGenerator::system()->generate();
+		random.append(reinterpret_cast<const char*>(&word), sizeof(word));
+	}
+	const auto key = random.toHex();
+	return SavePrivateFile(name, prefix + key) ? key : QByteArray();
+}
+
+bool SavePawgramRelayKey(const QByteArray &key) {
+	if (!IsRelayKey(key) || !SavePrivateFile(QStringLiteral("relay.key"), key)) {
+		return false;
+	}
+	QFile::remove(CredentialPath(QStringLiteral("relay-pending")));
+	return true;
 }
 
 bool PawgramRelayHandshake::start(
 		QSslSocket &socket,
 		const QString &address,
 		int port) {
-	QFile keyFile(qEnvironmentVariable("PAWGRAM_RELAY_KEY_FILE"));
-	if (!keyFile.open(QIODevice::ReadOnly) || keyFile.size() > 80) {
-		return false;
-	}
-	_key = keyFile.read(80).trimmed();
-	if (_key.size() != 64 || !std::all_of(_key.begin(), _key.end(), [](char c) {
-			return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-		})) {
+	_key = ReadPawgramRelayKey();
+	if (_key.isEmpty()) {
 		return false;
 	}
 

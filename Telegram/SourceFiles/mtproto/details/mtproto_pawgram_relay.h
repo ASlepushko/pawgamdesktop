@@ -16,6 +16,10 @@ namespace MTP::details {
 
 [[nodiscard]] bool PawgramRelayRequested();
 
+[[nodiscard]] QByteArray ReadPawgramRelayKey();
+[[nodiscard]] QByteArray ReadOrCreatePawgramPendingKey(const QString &phone);
+[[nodiscard]] bool SavePawgramRelayKey(const QByteArray &key);
+
 class PawgramRelayHandshake {
 public:
 	enum class Result {

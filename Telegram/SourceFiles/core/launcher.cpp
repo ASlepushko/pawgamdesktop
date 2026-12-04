@@ -340,7 +340,7 @@ void Launcher::init() {
 	prepareSettings();
 	initQtMessageLogging();
 
-	QApplication::setApplicationName(u"TelegramDesktop"_q);
+	QApplication::setApplicationName(u"Pawgram"_q);
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 	// fallback session management is useless for tdesktop since it doesn't have
@@ -393,6 +393,11 @@ int Launcher::exec() {
 		return 0;
 	}
 
+	// Use a separate data directory from Telegram Desktop.
+	const auto data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+	if (!data.isEmpty()) {
+		cForceWorkingDir(data + '/');
+	}
 	// Must be started before Platform is started.
 	Logs::start();
 	base::options::init(cWorkingDir() + "tdata/experimental_options.json");

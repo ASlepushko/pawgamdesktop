@@ -430,6 +430,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_intro_email_setup_title" = "Choose a login email";
 "lng_intro_email_confirm_subtitle" = "Please check your email {email} (don't forget the spam folder) and enter the code we just sent you.";
 
+"lng_pawgram_intro" = "Pawgram is an unofficial desktop client using the Telegram API.";
+"lng_pawgram_approval_consent" = "Send {phone} to Pawsoft for relay approval?";
+"lng_pawgram_approval_send" = "Send request";
+"lng_pawgram_approval_wait" = "Waiting for Pawsoft approval.";
+"lng_pawgram_approval_retry" = "We will check the status again in a moment.";
+"lng_pawgram_approval_closed" = "This request was closed. Contact Pawsoft for access.";
+"lng_pawgram_approval_storage" = "Could not save your relay access on this computer.";
+
 "lng_phone_title" = "Your Phone Number";
 "lng_phone_desc" = "Please confirm your country code\nand enter your phone number.";
 "lng_phone_to_qr" = "Quick log in using QR code";

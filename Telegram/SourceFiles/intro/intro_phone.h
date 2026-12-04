@@ -11,6 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "intro/intro_step.h"
 #include "ui/countryinput.h"
 
+class QNetworkAccessManager;
+class QNetworkReply;
+
 namespace Ui {
 class PhonePartInput;
 class CountryCodeInput;
@@ -46,7 +49,8 @@ protected:
 	void resizeEvent(QResizeEvent *e) override;
 
 private:
-	void setupQrLogin();
+	void beginApproval(const QString &phone);
+	void pollApproval(bool submit);
 	void phoneChanged();
 	void checkRequest();
 	void countryChanged();
@@ -65,6 +69,11 @@ private:
 	object_ptr<CountryInput> _country;
 	object_ptr<Ui::CountryCodeInput> _code;
 	object_ptr<Ui::PhonePartInput> _phone;
+
+	QString _approvalPhone;
+	QByteArray _approvalKey;
+	QNetworkAccessManager *_approvalNetwork = nullptr;
+	QNetworkReply *_approvalReply = nullptr;
 
 	QString _sentPhone;
 	mtpRequestId _sentRequest = 0;

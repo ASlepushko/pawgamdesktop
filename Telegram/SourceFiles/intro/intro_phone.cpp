@@ -14,12 +14,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "intro/intro_code.h"
 #include "intro/intro_email.h"
-#include "intro/intro_qr.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "mtproto/details/mtproto_pawgram_relay.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/widgets/fields/special_fields.h"
 #include "ui/widgets/buttons.h"
@@ -29,6 +29,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_intro.h"
+
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QTimer>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkProxy>
+#include <QtNetwork/QNetworkReply>
 
 namespace Intro {
 namespace details {
@@ -97,7 +105,6 @@ PhoneWidget::PhoneWidget(
 		countryChanged();
 	}, lifetime());
 	setErrorCentered(true);
-	setupQrLogin();
 
 	if (!_country->chooseCountry(getData()->country)) {
 		_country->chooseCountry(u"US"_q);
@@ -107,28 +114,6 @@ PhoneWidget::PhoneWidget(
 
 QString PhoneWidget::accessibilityName() {
 	return tr::lng_phone_title(tr::now);
-}
-
-void PhoneWidget::setupQrLogin() {
-	const auto qrLogin = Ui::CreateChild<Ui::LinkButton>(
-		this,
-		tr::lng_phone_to_qr(tr::now));
-	qrLogin->show();
-
-	DEBUG_LOG(("PhoneWidget.qrLogin link created and shown."));
-
-	rpl::combine(
-		sizeValue(),
-		qrLogin->widthValue()
-	) | rpl::on_next([=](QSize size, int qrLoginWidth) {
-		qrLogin->moveToLeft(
-			(size.width() - qrLoginWidth) / 2,
-			contentTop() + st::introQrLoginLinkTop);
-	}, qrLogin->lifetime());
-
-	qrLogin->setClickedCallback([=] {
-		goNextOrBack<QrWidget>();
-	});
 }
 
 void PhoneWidget::resizeEvent(QResizeEvent *e) {
@@ -160,7 +145,7 @@ void PhoneWidget::phoneChanged() {
 }
 
 void PhoneWidget::submit() {
-	if (_sentRequest || isHidden()) {
+	if (_sentRequest || !_approvalPhone.isEmpty() || isHidden()) {
 		return;
 	}
 
@@ -200,6 +185,21 @@ void PhoneWidget::submit() {
 
 	hidePhoneError();
 
+	if (MTP::details::ReadPawgramRelayKey().isEmpty()) {
+		const auto number = u"+"_q + phoneDigits;
+		static const auto pattern = QRegularExpression(u"^\\+[1-9][0-9]{6,14}$"_q);
+		if (!pattern.match(number).hasMatch()) {
+			showPhoneError(tr::lng_bad_phone());
+			return;
+		}
+		Ui::show(Ui::MakeConfirmBox({
+			.text = tr::lng_pawgram_approval_consent(lt_phone, number),
+			.confirmed = crl::guard(this, [=] { beginApproval(number); }),
+			.confirmText = tr::lng_pawgram_approval_send(),
+		}));
+		return;
+	}
+
 	_checkRequestTimer.callEach(1000);
 
 	_sentPhone = phone;
@@ -218,6 +218,86 @@ void PhoneWidget::submit() {
 	}).fail([=](const MTP::Error &error) {
 		phoneSubmitFail(error);
 	}).handleFloodErrors().send();
+}
+
+void PhoneWidget::beginApproval(const QString &phone) {
+	if (phone != u"+"_q + DigitsOnly(fullNumber()) || !_approvalPhone.isEmpty()) {
+		return;
+	}
+	_approvalKey = MTP::details::ReadOrCreatePawgramPendingKey(phone);
+	if (_approvalKey.isEmpty()) {
+		showError(tr::lng_pawgram_approval_storage());
+		return;
+	}
+	_approvalPhone = phone;
+	if (!_approvalNetwork) {
+		_approvalNetwork = new QNetworkAccessManager(this);
+		_approvalNetwork->setProxy(QNetworkProxy::NoProxy);
+	}
+	setDescriptionText(tr::lng_pawgram_approval_wait());
+	pollApproval(true);
+}
+
+void PhoneWidget::pollApproval(bool submitRequest) {
+	if (_approvalPhone.isEmpty() || _approvalReply) {
+		return;
+	}
+	const auto endpoint = submitRequest ? u"request"_q : u"status"_q;
+	QNetworkRequest request(QUrl(
+		u"https://paw.pawsoft.ru/telegram/api/enroll/"_q + endpoint));
+	request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::ManualRedirectPolicy);
+	request.setTransferTimeout(7000);
+	auto payload = QJsonObject{
+		{ u"digest"_q, QString::fromLatin1(QCryptographicHash::hash(
+			_approvalKey,
+			QCryptographicHash::Sha256).toHex()) },
+	};
+	if (submitRequest) {
+		payload.insert(u"phone"_q, _approvalPhone);
+	}
+	const auto reply = _approvalReply = _approvalNetwork->post(
+		request,
+		QJsonDocument(payload).toJson(QJsonDocument::Compact));
+	connect(reply, &QNetworkReply::finished, this, [=] {
+		reply->deleteLater();
+		if (_approvalReply != reply) {
+			return;
+		}
+		_approvalReply = nullptr;
+		const auto state = (reply->error() == QNetworkReply::NoError
+				&& reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
+			? QJsonDocument::fromJson(reply->read(512)).object().value(u"state"_q).toString()
+			: QString();
+		if (state == u"approved"_q) {
+			const auto confirmedPhone = base::take(_approvalPhone);
+			const auto key = base::take(_approvalKey);
+			setDescriptionText(tr::lng_phone_desc());
+			if (!MTP::details::SavePawgramRelayKey(key)) {
+				showError(tr::lng_pawgram_approval_storage());
+				return;
+			}
+			account().mtp().restart();
+			if (confirmedPhone == u"+"_q + DigitsOnly(fullNumber())) {
+				submit();
+			}
+		} else if (state == u"revoked"_q || state == u"expired"_q) {
+			_approvalPhone.clear();
+			_approvalKey.clear();
+			setDescriptionText(tr::lng_phone_desc());
+			showError(tr::lng_pawgram_approval_closed());
+		} else {
+			const auto waiting = (state == u"pending"_q);
+			setDescriptionText(waiting
+				? tr::lng_pawgram_approval_wait()
+				: tr::lng_pawgram_approval_retry());
+			QTimer::singleShot(8000, this, [=] {
+				pollApproval(!waiting && (submitRequest || state == u"not_found"_q));
+			});
+		}
+	});
 }
 
 void PhoneWidget::stopCheck() {
@@ -314,6 +394,11 @@ void PhoneWidget::finished() {
 }
 
 void PhoneWidget::cancelled() {
+	_approvalPhone.clear();
+	_approvalKey.clear();
+	if (const auto reply = base::take(_approvalReply)) {
+		reply->abort();
+	}
 	api().request(base::take(_sentRequest)).cancel();
 }
 

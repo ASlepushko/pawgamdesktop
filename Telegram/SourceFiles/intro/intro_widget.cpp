@@ -117,7 +117,7 @@ Widget::Widget(
 		appendStep(new PhoneWidget(this, _account, getData()));
 		break;
 	case EnterPoint::Qr:
-		appendStep(new QrWidget(this, _account, getData()));
+		appendStep(new PhoneWidget(this, _account, getData()));
 		break;
 	default: Unexpected("Enter point in Intro::Widget::Widget.");
 	}
@@ -558,7 +558,7 @@ void Widget::resetAccount() {
 			getData()->controller->hideLayer();
 			if (getData()->phone.isEmpty()) {
 				moveToStep(
-					new QrWidget(this, _account, getData()),
+					new PhoneWidget(this, _account, getData()),
 					StackAction::Replace,
 					Animate::Back);
 			} else {
