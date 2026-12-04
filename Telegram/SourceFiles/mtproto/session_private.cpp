@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/details/mtproto_bound_key_creator.h"
 #include "mtproto/details/mtproto_dcenter.h"
 #include "mtproto/details/mtproto_dump_to_text.h"
+#include "mtproto/details/mtproto_pawgram_relay.h"
 #include "mtproto/details/mtproto_rsa_public_key.h"
 #include "mtproto/session.h"
 #include "mtproto/mtproto_response.h"
@@ -1066,6 +1067,11 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	}
 
 	_options = std::make_unique<SessionOptions>(_sessionData->options());
+	if (PawgramRelayRequested()) {
+		_options->proxy = ProxyData();
+		_options->useTcp = true;
+		_options->useHttp = false;
+	}
 
 	const auto bareDc = BareDcId(_shiftedDcId);
 

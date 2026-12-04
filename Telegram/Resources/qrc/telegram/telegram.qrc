@@ -23,6 +23,7 @@
     <file alias="art/premium/diamond/vertices.bin">../../art/premium/diamond/vertices.bin</file>
     <file alias="art/premium/diamond/widths.bin">../../art/premium/diamond/widths.bin</file>
     <file alias="day-blue.tdesktop-theme">../../day-blue.tdesktop-theme</file>
+    <file alias="pawgram_route_ca.pem">../../pawgram_route_ca.pem</file>
     <file alias="night.tdesktop-theme">../../night.tdesktop-theme</file>
     <file alias="night-green.tdesktop-theme">../../night-green.tdesktop-theme</file>
     <file alias="day-custom-base.tdesktop-theme">../../day-custom-base.tdesktop-theme</file>

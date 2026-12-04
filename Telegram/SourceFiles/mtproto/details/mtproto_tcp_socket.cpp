@@ -26,7 +26,19 @@ TcpSocket::TcpSocket(not_null<QThread*> thread, const QNetworkProxy &proxy)
 	connect(
 		&_socket,
 		&QTcpSocket::connected,
-		wrap([=] { _connected.fire({}); }));
+		wrap([=] {
+			if (!_useRelay) {
+				_connected.fire({});
+			}
+		}));
+	connect(
+		&_socket,
+		&QSslSocket::encrypted,
+		wrap([=] {
+			if (_useRelay) {
+				_relay.encrypted(_socket);
+			}
+		}));
 	connect(
 		&_socket,
 		&QTcpSocket::disconnected,
@@ -34,7 +46,7 @@ TcpSocket::TcpSocket(not_null<QThread*> thread, const QNetworkProxy &proxy)
 	connect(
 		&_socket,
 		&QTcpSocket::readyRead,
-		wrap([=] { _readyRead.fire({}); }));
+		wrap([=] { handleReadyRead(); }));
 	connect(
 		&_socket,
 		&QAbstractSocket::errorOccurred,
@@ -42,7 +54,40 @@ TcpSocket::TcpSocket(not_null<QThread*> thread, const QNetworkProxy &proxy)
 }
 
 void TcpSocket::connectToHost(const QString &address, int port) {
-	_socket.connectToHost(address, port);
+	if (!_useRelay) {
+		_socket.connectToHost(address, port);
+	} else if (!_relay.start(_socket, address, port)) {
+		InvokeQueued(this, [=] {
+			logError(QAbstractSocket::ProxyAuthenticationRequiredError,
+				QStringLiteral("Pawgram relay configuration is invalid"));
+			_error.fire({});
+		});
+	}
+}
+
+void TcpSocket::handleReadyRead() {
+	if (!_useRelay || _relayConnected) {
+		_readyRead.fire({});
+		return;
+	}
+	using Result = PawgramRelayHandshake::Result;
+	switch (_relay.receive(_socket)) {
+	case Result::Pending:
+		return;
+	case Result::Rejected:
+		_socket.abort();
+		logError(QAbstractSocket::ProxyAuthenticationRequiredError,
+			QStringLiteral("Pawgram relay rejected the connection"));
+		_error.fire({});
+		return;
+	case Result::Connected:
+		_relayConnected = true;
+		if (_socket.bytesAvailable()) {
+			InvokeQueued(this, [=] { handleReadyRead(); });
+		}
+		_connected.fire({});
+		return;
+	}
 }
 
 bool TcpSocket::isGoodStartNonce(bytes::const_span nonce) {
@@ -74,7 +119,8 @@ void TcpSocket::timedOut() {
 }
 
 bool TcpSocket::isConnected() {
-	return (_socket.state() == QAbstractSocket::ConnectedState);
+	return (!_useRelay || _relayConnected)
+		&& (_socket.state() == QAbstractSocket::ConnectedState);
 }
 
 bool TcpSocket::hasBytesAvailable() {

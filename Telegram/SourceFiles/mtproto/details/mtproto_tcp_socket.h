@@ -8,6 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "mtproto/details/mtproto_abstract_socket.h"
+#include "mtproto/details/mtproto_pawgram_relay.h"
+
+#include <QtNetwork/QSslSocket>
 
 namespace MTP::details {
 
@@ -28,8 +31,12 @@ public:
 
 private:
 	void handleError(int errorCode);
+	void handleReadyRead();
 
-	QTcpSocket _socket;
+	QSslSocket _socket;
+	PawgramRelayHandshake _relay;
+	const bool _useRelay = PawgramRelayRequested();
+	bool _relayConnected = false;
 
 };
 
