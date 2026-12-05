@@ -866,7 +866,7 @@ depends:patches/dav1d.patch
     cd dav1d
     git apply ../patches/dav1d.patch
 win:
-    version: 1
+version: 1
     git apply "%PREPARE_SCRIPT_DIR%/dav1d-msvc-include-next.patch"
 win32:
     SET "TARGET=x86"
