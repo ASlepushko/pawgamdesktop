@@ -92,6 +92,7 @@ for singlePrefix in pathPrefixes:
 environment = {
     'USED_PREFIX': usedPrefix,
     'ROOT_DIR': rootDir,
+    'PREPARE_SCRIPT_DIR': scriptPath,
     'LIBS_DIR': libsDir,
     'THIRDPARTY_DIR': thirdPartyDir,
     'PATH_PREFIX': pathPrefix,
@@ -864,6 +865,9 @@ depends:patches/dav1d.patch
     git clone -b 1.5.4 https://code.videolan.org/videolan/dav1d.git
     cd dav1d
     git apply ../patches/dav1d.patch
+win:
+    version: 1
+    git apply "%PREPARE_SCRIPT_DIR%/dav1d-msvc-include-next.patch"
 win32:
     SET "TARGET=x86"
     SET "DAV1D_ASM_DISABLE=-Denable_asm=false"

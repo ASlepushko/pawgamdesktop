@@ -66,6 +66,7 @@ jobs:
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/nightly') && 'depot-windows-latest-16' || 'windows-latest') }}
 
     strategy:
+      fail-fast: false
       matrix:
         arch: [x64_x86, x64, arm64]
         generator: ["", "Ninja Multi-Config"]
@@ -174,7 +175,12 @@ jobs:
       - name: Libraries.
         run: |
           set CARGO_INCREMENTAL=0
-          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-release silent
+          if /I "%PAWGRAM_CONFIGURATION%"=="Release" (
+            call "%TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat" silent
+          ) else (
+            call "%TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat" skip-release silent
+          )
+          if errorlevel 1 exit /b 1
 
       - name: Read configuration matrix.
         shell: bash
