@@ -1,9 +1,9 @@
-#define MyAppShortName "Telegram"
-#define MyAppName "Telegram Desktop"
-#define MyAppPublisher "Telegram FZ-LLC"
-#define MyAppURL "https://desktop.telegram.org"
+#define MyAppShortName "Pawgram"
+#define MyAppName "Pawgram"
+#define MyAppPublisher "Pawsoft"
+#define MyAppURL "https://pawgram.art/"
 #define MyAppExeName "Telegram.exe"
-#define MyAppId "53F49750-6209-4FBF-9CA8-7A333C87D1ED"
+#define MyAppId "4AAA4685-3554-4B5A-9B40-76A25634E4AE"
 #define CurrentYear GetDateTimeString('yyyy','','')
 
 [Setup]
@@ -34,15 +34,17 @@ CloseApplications=force
 DisableDirPage=no
 DisableProgramGroupPage=no
 WizardStyle=modern
+#ifndef PawgramUnsignedSetup
 SignTool=sha256
+#endif
 
 #ifndef MyOutputBaseFilename
   #if MyBuildTarget == "winarm"
-    #define MyOutputBaseFilename "tsetup-arm64." + MyAppVersionFull
+    #define MyOutputBaseFilename "PawgramSetup-arm64-" + MyAppVersionFull
   #elif MyBuildTarget == "win64"
-    #define MyOutputBaseFilename "tsetup-x64." + MyAppVersionFull
+    #define MyOutputBaseFilename "PawgramSetup-x64-" + MyAppVersionFull
   #else
-    #define MyOutputBaseFilename "tsetup." + MyAppVersionFull
+    #define MyOutputBaseFilename "PawgramSetup-x86-" + MyAppVersionFull
   #endif
 #endif
 OutputBaseFilename={#MyOutputBaseFilename}
@@ -143,35 +145,5 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     Exec(ExpandConstant('{app}\{#MyAppExeName}'), '-cleanup', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  end;
-end;
-
-const CSIDL_DESKTOPDIRECTORY = $0010;
-      CSIDL_COMMON_DESKTOPDIRECTORY = $0019;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-var ResultCode: Integer;
-    HasOldKey: Boolean;
-    HasNewKey: Boolean;
-    HasOldLnk: Boolean;
-    HasNewLnk: Boolean;
-    UserDesktopLnk: String;
-    CommonDesktopLnk: String;
-begin
-  if CurStep = ssPostInstall then
-  begin
-    HasNewKey := RegKeyExists(HKEY_CURRENT_USER, 'Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppId}}_is1') or RegKeyExists(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppId}}_is1');
-    HasOldKey := RegKeyExists(HKEY_LOCAL_MACHINE, 'SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppId}}_is1') or RegKeyExists(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppId}}_is1');
-    UserDesktopLnk := ExpandFileName(GetShellFolderByCSIDL(CSIDL_DESKTOPDIRECTORY, False) + '\{#MyAppShortName}.lnk');
-    CommonDesktopLnk := ExpandFileName(GetShellFolderByCSIDL(CSIDL_COMMON_DESKTOPDIRECTORY, False) + '\{#MyAppShortName}.lnk');
-    HasNewLnk := FileExists(UserDesktopLnk);
-    HasOldLnk := FileExists(CommonDesktopLnk) and (UserDesktopLnk <> CommonDesktopLnk);
-    if (HasOldKey and HasNewKey) or (HasOldLnk and HasNewLnk) then
-    begin
-      if (GetWindowsVersion >= $06000000) then // Vista or later
-        ShellExec('runas', ExpandConstant('{app}\{#MyAppExeName}'), '-fixprevious', '', SW_SHOW, ewWaitUntilTerminated, ResultCode)
-      else
-        ShellExec('', ExpandConstant('{app}\{#MyAppExeName}'), '-fixprevious', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
-    end;
   end;
 end;
