@@ -3180,6 +3180,11 @@ endif()
 
 set_target_properties(Telegram PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${output_folder})
 
+if (WIN32)
+    # Static Qt Network uses the Windows DNS API.
+    target_link_libraries(Telegram PRIVATE dnsapi)
+endif()
+
 if (MSVC)
     target_link_libraries(Telegram
     PRIVATE
