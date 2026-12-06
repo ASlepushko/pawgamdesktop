@@ -432,9 +432,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_pawgram_intro" = "Pawgram is an unofficial desktop client using the Telegram API.";
 "lng_pawgram_approval_consent" = "Send {phone} to Pawsoft for relay approval?";
-"lng_pawgram_approval_send" = "Send request";
-"lng_pawgram_approval_wait" = "Waiting for Pawsoft approval.";
-"lng_pawgram_approval_retry" = "We will check the status again in a moment.";
+"lng_pawgram_approval_confirm_title" = "Confirm your number";
+"lng_pawgram_approval_send" = "Confirm";
+"lng_pawgram_request_code_title" = "Requesting a code";
+"lng_pawgram_request_code_description" = "Waiting for Telegram to respond.";
+"lng_pawgram_api_rejected" = "Telegram rejected the application configuration. Use a newer Pawgram build.";
+"lng_pawgram_request_code_timeout" = "Telegram did not respond. Please try again.";
+"lng_pawgram_code_unavailable" = "Telegram could not send a login code for this number.";
+"lng_pawgram_approval_edit" = "Edit number";
+"lng_pawgram_approval_wait_title" = "Waiting for approval";
+"lng_pawgram_approval_wait" = "Pawsoft is reviewing the request for {phone}.";
+"lng_pawgram_approval_retry" = "Checking the request for {phone} again in a moment.";
 "lng_pawgram_approval_closed" = "This request was closed. Contact Pawsoft for access.";
 "lng_pawgram_approval_storage" = "Could not save your relay access on this computer.";
 

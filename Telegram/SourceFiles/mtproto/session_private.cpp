@@ -1061,6 +1061,10 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 
 	destroyAllConnections();
 
+	if (PawgramRelayRequested() && ReadPawgramRelayKey().isEmpty()) {
+		return;
+	}
+
 	if (realDcTypeChanged() && _keyCreator) {
 		destroyTemporaryKey();
 		return;

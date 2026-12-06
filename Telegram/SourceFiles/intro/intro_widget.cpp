@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
+#include "mtproto/details/mtproto_pawgram_relay.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -96,7 +97,7 @@ Widget::Widget(
 , _connecting(std::make_unique<Window::ConnectionState>(
 		this,
 		account,
-		rpl::single(true))) {
+		rpl::single(!MTP::details::ReadPawgramRelayKey().isEmpty()))) {
 	_settings->entity()->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
 	controller->setDefaultFloatPlayerDelegate(floatPlayerDelegate());
 

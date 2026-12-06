@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "lang_auto_counts.h" // kKeysCount, kTagsCount.
 
+#include <QtCore/QFile>
+
 namespace Lang {
 namespace {
 
@@ -259,6 +261,13 @@ void Instance::switchToId(const Language &data) {
 			_updated.fire({});
 		}
 	}
+	if (_id == u"ru"_q) {
+		auto bundled = QFile(u":/pawgram/intro-ru.strings"_q);
+		if (bundled.open(QIODevice::ReadOnly)) {
+			loadFromContent(bundled.readAll());
+		}
+	}
+
 	updatePluralRules();
 }
 

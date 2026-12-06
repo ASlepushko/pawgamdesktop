@@ -15,14 +15,7 @@ introCoverMaxWidth: 880px;
 introCoverIconsMinSkip: 120px;
 introCoverLeft: icon {{ "intro_left", introCoverIconsFg }};
 introCoverRight: icon {{ "intro_right", introCoverIconsFg }};
-introCoverIcon: icon {
-	{ "intro_plane_trace", introCoverPlaneTrace },
-	{ "intro_plane_inner", introCoverPlaneInner },
-	{ "intro_plane_outer", introCoverPlaneOuter },
-	{ "intro_plane_top", introCoverPlaneTop },
-};
-introCoverIconLeft: 50px;
-introCoverIconTop: 46px;
+introCoverLogoSize: 136px;
 
 introSettingsSkip: 10px;
 
@@ -63,8 +56,6 @@ introDescriptionTop: 34px;
 
 introLink: defaultLinkButton;
 
-introPlaneWidth: 48px;
-introPlaneHeight: 38px;
 introHeight: 406px;
 introStepTopMin: 76px;
 introStepWidth: 380px;
@@ -94,6 +85,12 @@ introFragmentButton: RoundButton(introNextButton) {
 }
 
 introStepFieldTop: 96px;
+introApprovalEditTop: 194px;
+introApprovalRing: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	size: size(66px, 66px);
+	thickness: 3px;
+	color: activeButtonBg;
+}
 introPhoneTop: 6px;
 introLinkTop: 24px;
 introCountry: InputField(defaultInputField) {

@@ -316,6 +316,13 @@ void Application::run() {
 	_notifications = std::make_unique<Window::Notifications::System>();
 
 	startLocalStorage();
+	if (langpack().id().isEmpty()) {
+		langpack().switchToId({
+			.id = u"ru"_q,
+			.name = u"Russian"_q,
+			.nativeName = u"Русский"_q,
+		});
+	}
 
 	style::SetCustomFont(settings().customFontFamily());
 	style::internal::StartFonts();

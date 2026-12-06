@@ -467,16 +467,16 @@ void Step::paintCover(QPainter &p, int top) {
 	st::introCoverLeft.paint(p, left, coverHeight - st::introCoverLeft.height(), width());
 	st::introCoverRight.paint(p, width() - right - st::introCoverRight.width(), coverHeight - st::introCoverRight.height(), width());
 
-	auto planeLeft = (width() - st::introCoverIcon.width()) / 2 - st::introCoverIconLeft;
-	auto planeTop = top + st::introCoverIconTop;
-	if (top < 0 && !_hasCover) {
-		const auto ratio = float64(st::introPlaneWidth / st::introPlaneHeight);
-		auto deltaLeft = -int(base::SafeRound(ratio * top));
-//		auto deltaTop = top;
-		planeLeft += deltaLeft;
-	//	planeTop += top;
-	}
-	st::introCoverIcon.paint(p, planeLeft, planeTop, width());
+	static const auto logo = QImage(u":/gui/art/logo_256_no_margin.png"_q);
+	const auto size = st::introCoverLogoSize;
+	const auto logoTop = top + (st::introCoverHeight - size) / 2;
+	const auto logoLeft = (width() - size) / 2
+		- ((top < 0 && !_hasCover) ? top : 0);
+
+	p.save();
+	p.setRenderHint(QPainter::SmoothPixmapTransform);
+	p.drawImage(QRect(logoLeft, logoTop, size, size), logo);
+	p.restore();
 }
 
 int Step::contentLeft() const {

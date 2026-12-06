@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "intro/intro_step.h"
 #include "ui/countryinput.h"
+#include "ui/effects/radial_animation.h"
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -17,7 +18,7 @@ class QNetworkReply;
 namespace Ui {
 class PhonePartInput;
 class CountryCodeInput;
-class RoundButton;
+class LinkButton;
 class FlatLabel;
 } // namespace Ui
 
@@ -40,16 +41,23 @@ public:
 	void finished() override;
 	void cancelled() override;
 	void submit() override;
+	[[nodiscard]] rpl::producer<QString> nextButtonText() const override;
 
 	bool hasBack() const override {
 		return true;
 	}
 
 protected:
+	void paintEvent(QPaintEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
 
 private:
+	void showConfirmation(const QString &phone);
+	void resetApprovalScreen();
+	void updateApprovalControls();
+	void stopApproval();
 	void beginApproval(const QString &phone);
+	void requestCode(const QString &phone);
 	void pollApproval(bool submit);
 	void phoneChanged();
 	void checkRequest();
@@ -70,6 +78,13 @@ private:
 	object_ptr<Ui::CountryCodeInput> _code;
 	object_ptr<Ui::PhonePartInput> _phone;
 
+	object_ptr<Ui::LinkButton> _editNumber;
+	rpl::variable<QString> _nextText;
+	Ui::InfiniteRadialAnimation _approvalAnimation;
+	base::Timer _approvalPollTimer;
+	bool _requestingCode = false;
+	bool _approvalNeedsSubmit = false;
+	QString _confirmationPhone;
 	QString _approvalPhone;
 	QByteArray _approvalKey;
 	QNetworkAccessManager *_approvalNetwork = nullptr;
@@ -77,6 +92,7 @@ private:
 
 	QString _sentPhone;
 	mtpRequestId _sentRequest = 0;
+	crl::time _codeRequestDeadline = 0;
 
 	base::Timer _checkRequestTimer;
 

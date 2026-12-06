@@ -1,4 +1,7 @@
 <RCC>
+  <qresource prefix="/pawgram">
+    <file alias="intro-ru.strings">../../langs/pawgram_intro_ru.strings</file>
+  </qresource>
   <qresource prefix="/gui">
     <file alias="art/background.tgv">../../art/background.tgv</file>
     <file alias="art/bg_thumbnail.png">../../art/bg_thumbnail.png</file>

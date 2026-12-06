@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/details/mtproto_pawgram_relay.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/painter.h"
 #include "ui/widgets/fields/special_fields.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -33,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
-#include <QtCore/QTimer>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QNetworkReply>
@@ -70,7 +70,17 @@ PhoneWidget::PhoneWidget(
 	this,
 	st::introPhone,
 	[](const QString &s) { return Countries::Groups(s); })
+, _editNumber(this, tr::lng_pawgram_approval_edit(tr::now))
+, _nextText(tr::lng_intro_next(tr::now))
+, _approvalAnimation([=] { update(); }, st::introApprovalRing)
+, _approvalPollTimer([=] { pollApproval(_approvalNeedsSubmit); })
 , _checkRequestTimer([=] { checkRequest(); }) {
+	_editNumber->setClickedCallback([=] {
+		cancelled();
+		resetApprovalScreen();
+		_phone->setFocus();
+	});
+	_editNumber->hide();
 	_code->setAccessibleName(tr::lng_country_code(tr::now));
 	_phone->setAccessibleName(tr::lng_phone_number(tr::now));
 	_phone->frontBackspaceEvent(
@@ -116,12 +126,39 @@ QString PhoneWidget::accessibilityName() {
 	return tr::lng_phone_title(tr::now);
 }
 
+rpl::producer<QString> PhoneWidget::nextButtonText() const {
+	return _nextText.value();
+}
+
+void PhoneWidget::paintEvent(QPaintEvent *e) {
+	Step::paintEvent(e);
+	if ((!_requestingCode && _approvalPhone.isEmpty()) || animating()) {
+		return;
+	}
+	auto p = QPainter(this);
+	const auto size = st::introApprovalRing.size;
+	const auto position = QPoint(
+		(width() - size.width()) / 2,
+		contentTop() + st::introStepFieldTop);
+	const auto center = QRect(position, size).center();
+	const auto clockRadius = size.width() / 4;
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(QPen(st::introApprovalRing.color, st::introApprovalRing.thickness));
+	p.drawEllipse(center, clockRadius, clockRadius);
+	p.drawLine(center, center - QPoint(0, clockRadius / 2));
+	p.drawLine(center, center + QPoint(clockRadius / 2, 0));
+	if (!anim::Disabled()) {
+		_approvalAnimation.draw(p, position, width());
+	}
+}
+
 void PhoneWidget::resizeEvent(QResizeEvent *e) {
 	Step::resizeEvent(e);
 	_country->moveToLeft(contentLeft(), contentTop() + st::introStepFieldTop);
 	auto phoneTop = _country->y() + _country->height() + st::introPhoneTop;
 	_code->moveToLeft(contentLeft(), phoneTop);
 	_phone->moveToLeft(contentLeft() + _country->width() - st::introPhone.width, phoneTop);
+	updateApprovalControls();
 }
 
 void PhoneWidget::showPhoneError(rpl::producer<QString> text) {
@@ -146,6 +183,10 @@ void PhoneWidget::phoneChanged() {
 
 void PhoneWidget::submit() {
 	if (_sentRequest || !_approvalPhone.isEmpty() || isHidden()) {
+		return;
+	}
+	if (!_confirmationPhone.isEmpty()) {
+		beginApproval(base::take(_confirmationPhone));
 		return;
 	}
 
@@ -192,14 +233,22 @@ void PhoneWidget::submit() {
 			showPhoneError(tr::lng_bad_phone());
 			return;
 		}
-		Ui::show(Ui::MakeConfirmBox({
-			.text = rpl::single(tr::lng_pawgram_approval_consent(tr::now, lt_phone, number)),
-			.confirmed = crl::guard(this, [=] { beginApproval(number); }),
-			.confirmText = tr::lng_pawgram_approval_send(),
-		}));
+		showConfirmation(number);
 		return;
 	}
 
+	requestCode(phone);
+}
+
+void PhoneWidget::requestCode(const QString &phone) {
+	_requestingCode = true;
+	setTitleText(tr::lng_pawgram_request_code_title());
+	setDescriptionText(tr::lng_pawgram_request_code_description());
+	_nextText = QString();
+	updateApprovalControls();
+	_approvalAnimation.start();
+	update();
+	_codeRequestDeadline = crl::now() + 60000;
 	_checkRequestTimer.callEach(1000);
 
 	_sentPhone = phone;
@@ -220,12 +269,57 @@ void PhoneWidget::submit() {
 	}).handleFloodErrors().send();
 }
 
+void PhoneWidget::showConfirmation(const QString &phone) {
+	_confirmationPhone = phone;
+	setTitleText(tr::lng_pawgram_approval_confirm_title());
+	setDescriptionText(tr::lng_pawgram_approval_consent(lt_phone, rpl::single(phone)));
+	_nextText = tr::lng_pawgram_approval_send(tr::now);
+	updateApprovalControls();
+	_editNumber->setFocus();
+}
+
+void PhoneWidget::resetApprovalScreen() {
+	_requestingCode = false;
+	_approvalAnimation.stop(anim::type::instant);
+	setTitleText(tr::lng_phone_title());
+	setDescriptionText(tr::lng_phone_desc());
+	_nextText = tr::lng_intro_next(tr::now);
+	updateApprovalControls();
+	update();
+}
+
+void PhoneWidget::updateApprovalControls() {
+	const auto editing = !_requestingCode
+		&& _confirmationPhone.isEmpty()
+		&& _approvalPhone.isEmpty();
+	_country->setVisible(editing);
+	_code->setVisible(editing);
+	_phone->setVisible(editing);
+	_editNumber->setVisible(!editing);
+	_editNumber->moveToLeft(
+		(width() - _editNumber->width()) / 2,
+		contentTop() + st::introApprovalEditTop);
+}
+
+void PhoneWidget::stopApproval() {
+	_confirmationPhone.clear();
+	_approvalPhone.clear();
+	_approvalKey.clear();
+	_approvalPollTimer.cancel();
+	_approvalAnimation.stop(anim::type::instant);
+	if (const auto reply = base::take(_approvalReply)) {
+		reply->abort();
+	}
+}
+
 void PhoneWidget::beginApproval(const QString &phone) {
 	if (phone != u"+"_q + DigitsOnly(fullNumber()) || !_approvalPhone.isEmpty()) {
+		resetApprovalScreen();
 		return;
 	}
 	_approvalKey = MTP::details::ReadOrCreatePawgramPendingKey(phone);
 	if (_approvalKey.isEmpty()) {
+		resetApprovalScreen();
 		showError(tr::lng_pawgram_approval_storage());
 		return;
 	}
@@ -234,7 +328,12 @@ void PhoneWidget::beginApproval(const QString &phone) {
 		_approvalNetwork = new QNetworkAccessManager(this);
 		_approvalNetwork->setProxy(QNetworkProxy::NoProxy);
 	}
-	setDescriptionText(tr::lng_pawgram_approval_wait());
+	setTitleText(tr::lng_pawgram_approval_wait_title());
+	setDescriptionText(tr::lng_pawgram_approval_wait(lt_phone, rpl::single(phone)));
+	_nextText = QString();
+	updateApprovalControls();
+	_approvalAnimation.start();
+	update();
 	pollApproval(true);
 }
 
@@ -272,30 +371,27 @@ void PhoneWidget::pollApproval(bool submitRequest) {
 			? QJsonDocument::fromJson(reply->read(512)).object().value(u"state"_q).toString()
 			: QString();
 		if (state == u"approved"_q) {
-			const auto confirmedPhone = base::take(_approvalPhone);
+			const auto confirmedPhone = _approvalPhone;
 			const auto key = base::take(_approvalKey);
-			setDescriptionText(tr::lng_phone_desc());
+			stopApproval();
 			if (!MTP::details::SavePawgramRelayKey(key)) {
+				resetApprovalScreen();
 				showError(tr::lng_pawgram_approval_storage());
 				return;
 			}
 			account().mtp().restart();
-			if (confirmedPhone == u"+"_q + DigitsOnly(fullNumber())) {
-				submit();
-			}
+			requestCode(confirmedPhone);
 		} else if (state == u"revoked"_q || state == u"expired"_q) {
-			_approvalPhone.clear();
-			_approvalKey.clear();
-			setDescriptionText(tr::lng_phone_desc());
+			stopApproval();
+			resetApprovalScreen();
 			showError(tr::lng_pawgram_approval_closed());
 		} else {
 			const auto waiting = (state == u"pending"_q);
 			setDescriptionText(waiting
-				? tr::lng_pawgram_approval_wait()
-				: tr::lng_pawgram_approval_retry());
-			QTimer::singleShot(8000, this, [=] {
-				pollApproval(!waiting && (submitRequest || state == u"not_found"_q));
-			});
+				? tr::lng_pawgram_approval_wait(lt_phone, rpl::single(_approvalPhone))
+				: tr::lng_pawgram_approval_retry(lt_phone, rpl::single(_approvalPhone)));
+			_approvalNeedsSubmit = !waiting && (submitRequest || state == u"not_found"_q);
+			_approvalPollTimer.callOnce(8000);
 		}
 	});
 }
@@ -305,16 +401,13 @@ void PhoneWidget::stopCheck() {
 }
 
 void PhoneWidget::checkRequest() {
-	auto status = api().instance().state(_sentRequest);
-	if (status < 0) {
-		auto leftms = -status;
-		if (leftms >= 1000) {
-			api().request(base::take(_sentRequest)).cancel();
-		}
+	if (!_sentRequest || crl::now() < _codeRequestDeadline) {
+		return;
 	}
-	if (!_sentRequest && status == MTP::RequestSent) {
-		stopCheck();
-	}
+	api().request(base::take(_sentRequest)).cancel();
+	stopCheck();
+	resetApprovalScreen();
+	showPhoneError(tr::lng_pawgram_request_code_timeout());
 }
 
 void PhoneWidget::phoneSubmitDone(const MTPauth_SentCode &result) {
@@ -339,23 +432,27 @@ void PhoneWidget::phoneSubmitDone(const MTPauth_SentCode &result) {
 		goNext<CodeWidget>();
 	}, [&](const MTPDauth_sentCodeSuccess &data) {
 		finish(data.vauthorization());
-	}, [](const MTPDauth_sentCodePaymentRequired &) {
+	}, [&](const MTPDauth_sentCodePaymentRequired &) {
+		resetApprovalScreen();
+		showPhoneError(tr::lng_pawgram_code_unavailable());
 		LOG(("API Error: Unexpected auth.sentCodePaymentRequired "
 			"(PhoneWidget::phoneSubmitDone)."));
 	});
 }
 
 void PhoneWidget::phoneSubmitFail(const MTP::Error &error) {
+	stopCheck();
+	_sentRequest = 0;
+	resetApprovalScreen();
+	const auto &err = error.type();
+	if (err == u"API_ID_PUBLISHED_FLOOD"_q || err == u"API_ID_INVALID"_q) {
+		showPhoneError(tr::lng_pawgram_api_rejected());
+		return;
+	}
 	if (MTP::IsFloodError(error)) {
-		stopCheck();
-		_sentRequest = 0;
 		showPhoneError(tr::lng_flood_error());
 		return;
 	}
-
-	stopCheck();
-	_sentRequest = 0;
-	const auto &err = error.type();
 	if (err == u"PHONE_NUMBER_FLOOD"_q) {
 		Ui::show(Ui::MakeInformBox(tr::lng_error_phone_flood()));
 	} else if (err == u"PHONE_NUMBER_INVALID"_q) { // show error
@@ -382,6 +479,7 @@ void PhoneWidget::setInnerFocus() {
 void PhoneWidget::activate() {
 	Step::activate();
 	showChildren();
+	updateApprovalControls();
 	setInnerFocus();
 }
 
@@ -394,11 +492,9 @@ void PhoneWidget::finished() {
 }
 
 void PhoneWidget::cancelled() {
-	_approvalPhone.clear();
-	_approvalKey.clear();
-	if (const auto reply = base::take(_approvalReply)) {
-		reply->abort();
-	}
+	_requestingCode = false;
+	stopCheck();
+	stopApproval();
 	api().request(base::take(_sentRequest)).cancel();
 }
 
