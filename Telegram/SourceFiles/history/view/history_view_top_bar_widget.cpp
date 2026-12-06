@@ -819,10 +819,38 @@ void TopBarWidget::paintStatus(
 	if (section == Section::Replies || section == Section::SavedSublist) {
 		p.setPen(st::historyStatusFg);
 		p.drawTextLeft(left, top, outerWidth, _customTitleText);
+	} else if (_titlePeerTextOnline && availableWidth > 0) {
+		const auto height = st::dialogsTextFont->height;
+		const auto padding = height / 3;
+		const auto textWidth = std::min(
+			availableWidth - 2 * padding,
+			_titlePeerText.maxWidth());
+		auto color = st::dialogsOnlineBadgeFg->c;
+		if (textWidth > 0) {
+			auto background = color;
+			background.setAlpha(30);
+			const auto pill = style::rtlrect(
+				left,
+				top,
+				textWidth + 2 * padding,
+				height,
+				outerWidth);
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(background);
+			p.drawRoundedRect(pill, height / 2., height / 2.);
+			left += padding;
+			availableWidth = textWidth;
+		}
+		p.setPen(color);
+		_titlePeerText.drawLeftElided(
+			p,
+			left,
+			top,
+			availableWidth,
+			outerWidth);
 	} else {
-		p.setPen(_titlePeerTextOnline
-			? st::historyStatusFgActive
-			: st::historyStatusFg);
+		p.setPen(st::historyStatusFg);
 		_titlePeerText.drawLeftElided(
 			p,
 			left,
@@ -2024,7 +2052,8 @@ void TopBarWidget::updateOnlineDisplay() {
 			text = channel->isMegagroup() ? tr::lng_group_status(tr::now) : tr::lng_channel_status(tr::now);
 		}
 	}
-	if (_titlePeerText.toString() != text) {
+	if (_titlePeerText.toString() != text
+		|| _titlePeerTextOnline != titlePeerTextOnline) {
 		_titlePeerText.setText(st::dialogsTextStyle, text);
 		_titlePeerTextOnline = titlePeerTextOnline;
 		updateMembersShowArea();
