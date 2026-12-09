@@ -266,6 +266,33 @@ jobs:
           if errorlevel 1 exit /b 1
           copy "%OUT%\Updater.exe" artifact\
           if errorlevel 1 exit /b 1
+      - name: Build and verify the Pawgram x64 installer.
+        if: env.PAWGRAM_CONFIGURATION == 'Release' && matrix.arch == 'x64' && matrix.generator == 'Ninja Multi-Config'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = Join-Path $env:TBUILD $env:REPO_NAME
+          $release = Join-Path $repo 'out/Release'
+          $version = ((Get-Content "$repo/Telegram/build/version" |
+            Select-String '^AppVersionStr\s+').Line -split '\s+')[1]
+          $artifact = (Resolve-Path artifact).Path
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (!(Test-Path $iscc -PathType Leaf)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          & $iscc '/Qp' '/DPawgramUnsignedSetup' '/DMyBuildTarget=win64' "/DMyAppVersion=$version" "/DMyAppVersionFull=$version" "/DReleasePath=$release" "/O$artifact" "$repo/Telegram/build/setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw 'Pawgram installer compilation failed' }
+          $name = "PawgramSetup-x64-$version.exe"
+          $installer = Join-Path $artifact $name
+          $testDir = Join-Path $env:RUNNER_TEMP 'pawgram-install-smoke'
+          $test = Start-Process $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$testDir`"") -PassThru -Wait
+          if ($test.ExitCode -ne 0) { throw "Pawgram installer smoke test failed: $($test.ExitCode)" }
+          foreach ($file in @('Telegram.exe', 'Updater.exe', 'modules/x64/TelegramWidgetHelper.exe', 'modules/x64/d3d/d3dcompiler_47.dll')) {
+            if (!(Test-Path (Join-Path $testDir $file) -PathType Leaf)) { throw "Missing installed file: $file" }
+          }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content (Join-Path $artifact "PawgramSetup-x64-$version.sha256") "$hash  $name" -Encoding ascii
       - uses: actions/upload-artifact@v7
         name: Upload artifact.
         if: (env.UPLOAD_ARTIFACT == 'true') || (github.ref == 'refs/heads/nightly')
