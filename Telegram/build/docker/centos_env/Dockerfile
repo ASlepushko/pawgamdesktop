@@ -17,7 +17,7 @@ dnf -y upgrade
 dnf -y install epel-release
 dnf config-manager --set-enabled powertools
 dnf -y install cmake autoconf automake libtool pkgconfig make patch git \
-	python3.11-pip python3.11-devel gperf flex bison clang-tools-extra \
+	python3.11-pip python3.11-devel gperf flex bison clang-tools-extra xz \
 	lld ccache nasm file which wget perl-open perl-XML-Parser perl-IPC-Cmd \
 	perl-Time-Piece \
 	xorg-x11-util-macros $TOOLSET-gcc $TOOLSET-gcc-c++ $TOOLSET-binutils \
