@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
-#include "mtproto/details/mtproto_pawgram_relay.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -42,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/fade_wrap.h"
 #include "ui/ui_utility.h"
 #include "window/section_widget.h"
-#include "window/window_connecting_widget.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "window/window_slide_animation.h"
@@ -93,11 +91,7 @@ Widget::Widget(
 		st::defaultBoxButton))
 , _next(
 	this,
-	object_ptr<Ui::RoundButton>(this, nullptr, *_nextStyle))
-, _connecting(std::make_unique<Window::ConnectionState>(
-		this,
-		account,
-		rpl::single(!MTP::details::ReadPawgramRelayKey().isEmpty()))) {
+	object_ptr<Ui::RoundButton>(this, nullptr, *_nextStyle)) {
 	_settings->entity()->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
 	controller->setDefaultFloatPlayerDelegate(floatPlayerDelegate());
 
@@ -449,7 +443,6 @@ void Widget::fixOrder() {
 	_settings->raise();
 	_back->raise();
 	floatPlayerRaiseAll();
-	_connecting->raise();
 }
 
 void Widget::moveToStep(Step *step, StackAction action, Animate animate) {
@@ -459,7 +452,6 @@ void Widget::moveToStep(Step *step, StackAction action, Animate animate) {
 	if (_update) {
 		_update->raise();
 	}
-	_connecting->raise();
 
 	historyMove(action, animate);
 }
@@ -708,7 +700,6 @@ void Widget::showControls() {
 	setupNextButton();
 	_next->toggle(_nextShown, anim::type::instant);
 	_nextShownAnimation.stop();
-	_connecting->setForceHidden(false);
 	auto hasCover = getStep()->hasCover();
 	_settings->toggle(!hasCover, anim::type::instant);
 	if (_testModeLabel) {
@@ -759,7 +750,6 @@ void Widget::setupNextButton() {
 void Widget::hideControls() {
 	getStep()->hide();
 	_next->hide(anim::type::instant);
-	_connecting->setForceHidden(true);
 	_settings->hide(anim::type::instant);
 	if (_testModeLabel) _testModeLabel->hide(anim::type::instant);
 	if (_update) _update->hide(anim::type::instant);

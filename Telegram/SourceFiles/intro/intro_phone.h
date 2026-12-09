@@ -52,7 +52,6 @@ protected:
 	void resizeEvent(QResizeEvent *e) override;
 
 private:
-	void showConfirmation(const QString &phone);
 	void resetApprovalScreen();
 	void updateApprovalControls();
 	void stopApproval();
@@ -84,7 +83,6 @@ private:
 	base::Timer _approvalPollTimer;
 	bool _requestingCode = false;
 	bool _approvalNeedsSubmit = false;
-	QString _confirmationPhone;
 	QString _approvalPhone;
 	QByteArray _approvalKey;
 	QNetworkAccessManager *_approvalNetwork = nullptr;

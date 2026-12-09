@@ -28,7 +28,6 @@ class FadeWrap;
 } // namespace Ui
 
 namespace Window {
-class ConnectionState;
 class Controller;
 class SlideAnimation;
 } // namespace Window
@@ -211,7 +210,6 @@ private:
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _resetAccount = { nullptr };
 	object_ptr<Ui::FadeWrap<Ui::FlatLabel>> _terms = { nullptr };
 
-	std::unique_ptr<Window::ConnectionState> _connecting;
 
 	bool _nextShown = true;
 	Ui::Animations::Simple _nextShownAnimation;

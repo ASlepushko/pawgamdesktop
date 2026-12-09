@@ -182,14 +182,9 @@ void PhoneWidget::phoneChanged() {
 }
 
 void PhoneWidget::submit() {
-	if (_sentRequest || !_approvalPhone.isEmpty() || isHidden()) {
+	if (_requestingCode || !_approvalPhone.isEmpty() || isHidden()) {
 		return;
 	}
-	if (!_confirmationPhone.isEmpty()) {
-		beginApproval(base::take(_confirmationPhone));
-		return;
-	}
-
 	{
 		const auto hasCodeButWaitingPhone = _code->hasFocus()
 			&& (_code->getLastText().size() > 1)
@@ -233,7 +228,7 @@ void PhoneWidget::submit() {
 			showPhoneError(tr::lng_bad_phone());
 			return;
 		}
-		showConfirmation(number);
+		beginApproval(number);
 		return;
 	}
 
@@ -242,7 +237,7 @@ void PhoneWidget::submit() {
 
 void PhoneWidget::requestCode(const QString &phone) {
 	_requestingCode = true;
-	setTitleText(tr::lng_pawgram_request_code_title());
+	setTitleText(tr::lng_pawgram_relay_title());
 	setDescriptionText(tr::lng_pawgram_request_code_description());
 	_nextText = QString();
 	updateApprovalControls();
@@ -269,15 +264,6 @@ void PhoneWidget::requestCode(const QString &phone) {
 	}).handleFloodErrors().send();
 }
 
-void PhoneWidget::showConfirmation(const QString &phone) {
-	_confirmationPhone = phone;
-	setTitleText(tr::lng_pawgram_approval_confirm_title());
-	setDescriptionText(tr::lng_pawgram_approval_consent(lt_phone, rpl::single(phone)));
-	_nextText = tr::lng_pawgram_approval_send(tr::now);
-	updateApprovalControls();
-	_editNumber->setFocus();
-}
-
 void PhoneWidget::resetApprovalScreen() {
 	_requestingCode = false;
 	_approvalAnimation.stop(anim::type::instant);
@@ -290,7 +276,6 @@ void PhoneWidget::resetApprovalScreen() {
 
 void PhoneWidget::updateApprovalControls() {
 	const auto editing = !_requestingCode
-		&& _confirmationPhone.isEmpty()
 		&& _approvalPhone.isEmpty();
 	_country->setVisible(editing);
 	_code->setVisible(editing);
@@ -302,7 +287,6 @@ void PhoneWidget::updateApprovalControls() {
 }
 
 void PhoneWidget::stopApproval() {
-	_confirmationPhone.clear();
 	_approvalPhone.clear();
 	_approvalKey.clear();
 	_approvalPollTimer.cancel();
@@ -313,10 +297,6 @@ void PhoneWidget::stopApproval() {
 }
 
 void PhoneWidget::beginApproval(const QString &phone) {
-	if (phone != u"+"_q + DigitsOnly(fullNumber()) || !_approvalPhone.isEmpty()) {
-		resetApprovalScreen();
-		return;
-	}
 	_approvalKey = MTP::details::ReadOrCreatePawgramPendingKey(phone);
 	if (_approvalKey.isEmpty()) {
 		resetApprovalScreen();
@@ -328,7 +308,7 @@ void PhoneWidget::beginApproval(const QString &phone) {
 		_approvalNetwork = new QNetworkAccessManager(this);
 		_approvalNetwork->setProxy(QNetworkProxy::NoProxy);
 	}
-	setTitleText(tr::lng_pawgram_approval_wait_title());
+	setTitleText(tr::lng_pawgram_relay_title());
 	setDescriptionText(tr::lng_pawgram_approval_wait(lt_phone, rpl::single(phone)));
 	_nextText = QString();
 	updateApprovalControls();
@@ -386,11 +366,8 @@ void PhoneWidget::pollApproval(bool submitRequest) {
 			resetApprovalScreen();
 			showError(tr::lng_pawgram_approval_closed());
 		} else {
-			const auto waiting = (state == u"pending"_q);
-			setDescriptionText(waiting
-				? tr::lng_pawgram_approval_wait(lt_phone, rpl::single(_approvalPhone))
-				: tr::lng_pawgram_approval_retry(lt_phone, rpl::single(_approvalPhone)));
-			_approvalNeedsSubmit = !waiting && (submitRequest || state == u"not_found"_q);
+			_approvalNeedsSubmit = (state != u"pending"_q)
+				&& (submitRequest || state == u"not_found"_q);
 			_approvalPollTimer.callOnce(8000);
 		}
 	});
