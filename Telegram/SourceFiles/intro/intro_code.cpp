@@ -467,11 +467,11 @@ void CodeWidget::noTelegramCodeDone(const MTPauth_SentCode &result) {
 			getData()->callStatus = CallStatus::Disabled;
 			getData()->callTimeout = 0;
 		}
-		getData()->codeByTelegram = false;
 		updateDescText();
 	}, [&](const MTPDauth_sentCodeSuccess &data) {
 		finish(data.vauthorization());
-	}, [](const MTPDauth_sentCodePaymentRequired &) {
+	}, [&](const MTPDauth_sentCodePaymentRequired &) {
+		showCodeError(tr::lng_pawgram_code_unavailable());
 		LOG(("API Error: Unexpected auth.sentCodePaymentRequired "
 			"(CodeWidget::noTelegramCodeDone)."));
 	});
@@ -481,8 +481,9 @@ void CodeWidget::noTelegramCodeFail(const MTP::Error &error) {
 	_noTelegramCodeRequestId = 0;
 	if (MTP::IsFloodError(error)) {
 		showCodeError(tr::lng_flood_error());
-	} else if (error.type() != u"SEND_CODE_UNAVAILABLE"_q
-	    && !MTP::IgnoreError(error)) {
+	} else if (error.type() == u"SEND_CODE_UNAVAILABLE"_q) {
+		showCodeError(tr::lng_pawgram_code_unavailable());
+	} else if (!MTP::IgnoreError(error)) {
 		showCodeError(rpl::single(error.type()));
 	}
 }
