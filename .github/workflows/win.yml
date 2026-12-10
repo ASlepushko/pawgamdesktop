@@ -173,6 +173,8 @@ jobs:
           restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-libs-
 
       - name: Libraries.
+        env:
+          SKIP_DUMPSYMS: '1'
         run: |
           set CARGO_INCREMENTAL=0
           if /I "%PAWGRAM_CONFIGURATION%"=="Release" (
