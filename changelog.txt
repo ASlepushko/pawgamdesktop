@@ -1,3 +1,8 @@
+7.5.5 (27.12.26)
+
+- Open QR login on approved Pawgram devices and after relay approval.
+- Keep the Pawgram update feed available with an MTProto-only proxy.
+
 7.5.4 (22.12.26)
 
 - Select several chats in the list to archive, mute or delete together.
