@@ -54,7 +54,6 @@ extern "C" {
 #include <openssl/rsa.h>
 #include <openssl/pem.h>
 #include <openssl/bio.h>
-#include <openssl/err.h>
 } // extern "C"
 
 #ifndef Q_OS_WIN
@@ -532,7 +531,9 @@ bool UnpackUpdate(const QString &filepath) {
 		LOG(("Update Error: %1").arg(error));
 		return false;
 	} else if (mode == Platform::UpdateInstallMode::Protected) {
-		if (!Platform::PrepareProtectedUpdate(
+		if (!VerifyUpdateV2(*content, ManifestAdoption::Queued)) {
+			return false;
+		} else if (!Platform::PrepareProtectedUpdate(
 				cWorkingDir(),
 				filepath,
 				*content,
@@ -1788,6 +1789,12 @@ bool checkReadyUpdate() {
 			if (!content) {
 				return reject();
 			} else if (mode == Platform::UpdateInstallMode::Protected) {
+#ifndef TDESKTOP_DISABLE_AUTOUPDATE
+				if (!VerifyUpdateV2(*content, ManifestAdoption::Immediate)) {
+					error = u"The ready update package is not valid."_q;
+					return reject();
+				}
+#endif // !TDESKTOP_DISABLE_AUTOUPDATE
 				if (!Platform::ValidateProtectedUpdate(
 						*content,
 						cInstallBetaVersion(),

@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_text_entities.h"
 #include "base/platform/base_platform_info.h"
-#include "base/qt/qt_common_adapters.h"
 #include "boxes/abstract_box.h"
 #include "core/application.h"
 #include "core/update_checker.h"
@@ -22,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "intro/intro_password_check.h"
 #include "intro/intro_phone.h"
 #include "intro/intro_qr.h"
+#include "mtproto/details/mtproto_pawgram_relay.h"
 #include "intro/intro_signup.h"
 #include "intro/intro_start.h"
 #include "lang/lang_cloud_manager.h"
@@ -35,7 +35,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/localstorage.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
@@ -105,13 +104,15 @@ Widget::Widget(
 
 	switch (point) {
 	case EnterPoint::Start:
-		getNearestDC();
-		appendStep(new StartWidget(this, _account, getData()));
+	case EnterPoint::Qr:
+		if (MTP::details::ReadPawgramRelayKey().isEmpty()) {
+			appendStep(new PhoneWidget(this, _account, getData()));
+		} else {
+			getNearestDC();
+			appendStep(new QrWidget(this, _account, getData()));
+		}
 		break;
 	case EnterPoint::Phone:
-		appendStep(new PhoneWidget(this, _account, getData()));
-		break;
-	case EnterPoint::Qr:
 		appendStep(new PhoneWidget(this, _account, getData()));
 		break;
 	default: Unexpected("Enter point in Intro::Widget::Widget.");

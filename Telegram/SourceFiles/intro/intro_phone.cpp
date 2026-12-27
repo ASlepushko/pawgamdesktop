@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "intro/intro_phone.h"
+#include "intro/intro_qr.h"
+#include "intro/intro_widget.h"
 
 #include "boxes/abstract_box.h"
 #include "boxes/phone_banned_box.h"
@@ -24,8 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/widgets/fields/special_fields.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/wrap/fade_wrap.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
@@ -351,7 +351,6 @@ void PhoneWidget::pollApproval(bool submitRequest) {
 			? QJsonDocument::fromJson(reply->read(512)).object().value(u"state"_q).toString()
 			: QString();
 		if (state == u"approved"_q) {
-			const auto confirmedPhone = _approvalPhone;
 			const auto key = base::take(_approvalKey);
 			stopApproval();
 			if (!MTP::details::SavePawgramRelayKey(key)) {
@@ -360,7 +359,7 @@ void PhoneWidget::pollApproval(bool submitRequest) {
 				return;
 			}
 			account().mtp().restart();
-			requestCode(confirmedPhone);
+			goReplace<QrWidget>(Animate::Forward);
 		} else if (state == u"revoked"_q || state == u"expired"_q) {
 			stopApproval();
 			resetApprovalScreen();

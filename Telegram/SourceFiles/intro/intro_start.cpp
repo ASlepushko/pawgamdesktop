@@ -8,11 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "intro/intro_start.h"
 
 #include "intro/intro_phone.h"
+#include "intro/intro_qr.h"
+#include "mtproto/details/mtproto_pawgram_relay.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
 
 namespace Intro {
 namespace details {
@@ -30,7 +30,11 @@ StartWidget::StartWidget(
 
 void StartWidget::submit() {
 	account().destroyStaleAuthorizationKeys();
-	goNext<PhoneWidget>();
+	if (MTP::details::ReadPawgramRelayKey().isEmpty()) {
+		goNext<PhoneWidget>();
+	} else {
+		goNext<QrWidget>();
+	}
 }
 
 rpl::producer<QString> StartWidget::nextButtonText() const {
